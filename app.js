@@ -23230,6 +23230,20 @@ function pm3ToggleComoSeHace(actId){
   if(lbl) lbl.innerHTML = abierto?'📖 Cómo se hace ▾':'📖 Cómo se hace ▴';
 }
 
+// Despliega/oculta, dentro del Calendario de Plan Mtto, el detalle de los
+// componentes individuales que un plan PREVENTIVO AGRUPADO ya cubre (ver
+// listas_config clave 'pm3_grupos_cubiertos' y showPlanCalendario). Colapsado
+// por default -- solo informativo, no afecta si esos componentes siguen
+// apareciendo (sí siguen) en el selector de PM01/02 para reportar algo puntual.
+function _pm3ToggleGrupoDet(id){
+  var box=document.getElementById(id);
+  var lbl=document.getElementById(id+'-lbl');
+  if(!box||!lbl) return;
+  var abierto=box.style.display!=='none';
+  box.style.display=abierto?'none':'block';
+  lbl.innerHTML=(abierto?'▸':'▾')+' Detalle del grupo preventivo ('+lbl.getAttribute('data-n')+')';
+}
+
 // Calcula el %error de cada punto de medición (referencia vs medido) y marca
 // automáticamente la actividad como Bien/Reprogramar según la tolerancia configurada
 // en el protocolo. No toca actividades sin "medicion" configurada.
@@ -40332,6 +40346,17 @@ function showPlanCalendario(areaId,linea){
   });
   html+='</tr></thead><tbody>';
 
+  // Componentes individuales que ya están cubiertos por un plan PREVENTIVO
+  // AGRUPADO (ej. "Oficina Gerencia" dentro del grupo "Oficinas") -- se guardan
+  // en listas_config clave 'pm3_grupos_cubiertos' como {linea,equipo,grupo}.
+  // Esto es SOLO para esta pantalla (no duplicar el "Sin plan" de algo que ya
+  // tiene plan vía su grupo): equipos_linea no se toca, así que ese mismo
+  // componente sigue apareciendo normal en el selector de PM01/02.
+  var _pm3GruposCubiertos=(LISTAS.pm3_grupos_cubiertos||[]).filter(function(g){return _normTxtAct(g.linea)===_normTxtAct(linea);});
+  function _pm3EquipoCubierto(eq){
+    return _pm3GruposCubiertos.find(function(g){return _normTxtAct(g.equipo)===_normTxtAct(eq);});
+  }
+
   // Agrupar equipos/actividades por frecuencia (Diaria/Semanal/.../Anual), solo mostrando
   // los subtítulos que apliquen. Los equipos sin ninguna actividad definida se listan al final.
   var bucketed={};
@@ -40339,7 +40364,10 @@ function showPlanCalendario(areaId,linea){
   var equiposSinActividad=[];
   equipos.forEach(function(eq){
     var acts=eqActMap[eq]||[];
-    if(!acts.length){ equiposSinActividad.push(eq); return; }
+    if(!acts.length){
+      if(_pm3EquipoCubierto(eq)) return; // cubierto por un grupo preventivo -- no se repite aquí
+      equiposSinActividad.push(eq); return;
+    }
     acts.forEach(function(act){
       var _actDef=PLAN_ACTIVIDADES.find(function(x){return _matchAreaLinea(x.area_id,x.linea,areaId,linea)&&_normTxtAct(x.componente||'General')===_normTxtAct(eq)&&_normTxtAct(x.descripcion)===_normTxtAct(act.label);});
       var bucket=_freqBucketDeActividad(_actDef);
@@ -40468,6 +40496,18 @@ function showPlanCalendario(areaId,linea){
       bucketed[bucket][eq].forEach(function(item,ai){
         _renderActRow(eq,item.act,item._actDef,ai);
       });
+      // Si "eq" es un plan agrupado (ver _pm3GruposCubiertos arriba), mostrar
+      // debajo -- comprimido por default -- qué componentes individuales cubre,
+      // para que no parezca que esa información simplemente desapareció.
+      var _hijosGrupo=_pm3GruposCubiertos.filter(function(g){return _normTxtAct(g.grupo)===_normTxtAct(eq);});
+      if(_hijosGrupo.length){
+        var _detId='pm3-grupodet-'+eq.replace(/[^a-zA-Z0-9]/g,'');
+        html+='<tr><td colspan="54" style="padding:2px 8px;background:#f8fafc">'
+          +'<span onclick="_pm3ToggleGrupoDet(\''+_detId+'\')" id="'+_detId+'-lbl" data-n="'+_hijosGrupo.length+'" style="font-size:9px;font-weight:700;color:#1d4ed8;cursor:pointer">▸ Detalle del grupo preventivo ('+_hijosGrupo.length+')</span>'
+          +'<div id="'+_detId+'" style="display:none;margin-top:4px;font-size:9px;color:#6b7280;line-height:1.6">'
+          +_hijosGrupo.map(function(h){return '📍 '+h.equipo+' — dentro de este grupo';}).join('<br>')
+          +'</div></td></tr>';
+      }
     });
   });
 
