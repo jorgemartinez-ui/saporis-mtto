@@ -38498,6 +38498,11 @@ function renderPlanArea(areaId){
   var cont=document.getElementById('plan-content');
   if(!cont) return;
   window._screenPlanVista={vista:'area',areaId:areaId};
+  // Esta vista cuenta PM03 por línea (_getPM3KPIs lee PM03_PLAN) sin esperar
+  // a que esa tabla termine de sincronizar -- mismo hueco que ya se corrigió
+  // en showPlanCalendario, pero aquí faltaba: mostraba "Sin PM03 registradas"
+  // en todas las líneas un momento, hasta que el sync terminaba y repintaba solo.
+  if(mostrarEstadoCargaSiAplica(cont,'pm03')) return;
   var area=PM_AREAS.find(function(a){return a.id===areaId;})||{label:areaId,icon:'📍'};
   document.getElementById('plan-topbar-sub').textContent=area.icon+' '+area.label;
 
@@ -39978,6 +39983,10 @@ function showPlanDetalle(areaId,linea){
   var cont=document.getElementById('plan-content');
   if(!cont) return;
   window._screenPlanVista={vista:'detalle',areaId:areaId,linea:linea};
+  // _getPM3KPIs lee PM03_PLAN directo -- sin esto, al entrar a una línea antes
+  // de que 'pm03' termine de sincronizar se veía "0 planeadas" un momento y
+  // luego se corregía solo (mismo hueco que ya se tapó en showPlanCalendario).
+  if(mostrarEstadoCargaSiAplica(cont,'pm03')) return;
   document.getElementById('plan-topbar-sub').textContent=linea;
   var kpi=_getPM3KPIs(linea);
   var anio=currentYear();
@@ -40810,6 +40819,10 @@ function _pm3AvisarLineasHuerfanas(){
   var huerfanas=[];
   PM03_PLAN.forEach(function(p){
     if(!p.linea||vistos[p.linea]) return;
+    // Área "otras" no tiene catálogo propio (no es como proceso/envasado/
+    // servicios/instalaciones) — comparar sus líneas contra estos 5 catálogos
+    // siempre las marca como huérfanas aunque estén bien, así que se excluyen.
+    if(p.area==='otras') return;
     vistos[p.linea]=true;
     if(catalogo.indexOf(p.linea)<0) huerfanas.push(p.linea);
   });
