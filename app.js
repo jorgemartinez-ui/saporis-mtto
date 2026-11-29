@@ -36510,13 +36510,13 @@ function showAguaConsulta(tipo,filtroAnio,filtroMes,filtroSem,filtroDia,ultimos3
       +'<th style="padding:6px 8px;text-align:center;color:#374151">Red Fab.</th>'
       +'<th style="padding:6px 8px;text-align:center;color:#374151">Diferencia</th>'
       +'</tr></thead><tbody>';
-    var sumEntrada=0,sumProc=0,sumCip=0,sumRed=0;
+    var sumEntrada=0,sumProc=0,sumCip=0,sumRed=0,nValidos=0,filasHtml='';
     arr.forEach(function(a){
       var diferencia=a.sinDato?null:Math.round((a.proc+a.cip+a.red)-a.entrada);
       if(!a.sinDato){
-        sumEntrada+=a.entrada; sumProc+=a.proc; sumCip+=a.cip; sumRed+=a.red;
+        sumEntrada+=a.entrada; sumProc+=a.proc; sumCip+=a.cip; sumRed+=a.red; nValidos++;
       }
-      html+='<tr style="border-bottom:1px solid #f3f4f6">'
+      filasHtml+='<tr style="border-bottom:1px solid #f3f4f6">'
         +'<td style="padding:6px 8px;font-weight:700;color:#1a3c5e">'+a.label+'</td>'
         +(a.sinDato
           ?'<td style="padding:6px 8px;text-align:center;color:#9ca3af" colspan="5">— sin lectura —</td>'
@@ -36527,6 +36527,19 @@ function showAguaConsulta(tipo,filtroAnio,filtroMes,filtroSem,filtroDia,ultimos3
           +'<td style="padding:6px 8px;text-align:center;font-weight:700;color:'+(diferencia>0?'#7f1d1d':'#14532d')+'">'+(diferencia>0?'+':'')+diferencia+'</td>')
         +'</tr>';
     });
+    if(nValidos>0){
+      var promEntrada=sumEntrada/nValidos,promProc=sumProc/nValidos,promCip=sumCip/nValidos,promRed=sumRed/nValidos;
+      var promDiferencia=Math.round((promProc+promCip+promRed)-promEntrada);
+      html+='<tr style="border-bottom:2px solid #cbd5e1;background:#eff6ff">'
+        +'<td style="padding:6px 8px;font-weight:800;color:#1a3c5e">Promedios</td>'
+        +'<td style="padding:6px 8px;text-align:center;font-weight:800;color:#1e3a8a">'+Math.round(promEntrada)+' m³</td>'
+        +'<td style="padding:6px 8px;text-align:center;font-weight:800;color:#14532d">'+Math.round(promProc)+'</td>'
+        +'<td style="padding:6px 8px;text-align:center;font-weight:800;color:#78350f">'+Math.round(promCip)+'</td>'
+        +'<td style="padding:6px 8px;text-align:center;font-weight:800;color:#374151">'+Math.round(promRed)+'</td>'
+        +'<td style="padding:6px 8px;text-align:center;font-weight:800;color:'+(promDiferencia>0?'#7f1d1d':'#14532d')+'">'+(promDiferencia>0?'+':'')+promDiferencia+'</td>'
+        +'</tr>';
+    }
+    html+=filasHtml;
     var sumDiferencia=Math.round((sumProc+sumCip+sumRed)-sumEntrada);
     html+='<tr style="border-top:2px solid #cbd5e1;background:#f8fafc">'
       +'<td style="padding:6px 8px;font-weight:800;color:#1a3c5e">Total</td>'
