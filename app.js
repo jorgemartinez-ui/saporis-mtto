@@ -40191,6 +40191,11 @@ function showPlanCalendario(areaId,linea){
   var anio=window._planCalAnio||currentYear();
   var semActual=(anio===currentYear())?currentWeek():0;
   var _excelGP=['Importacion Excel','Carga Excel REG-MTT-002.01','Sistema','Plan Mtto'];
+  // El mantenimiento planeado se migró de Excel a la app el 14-sep-2026 (semana 38) --
+  // mismo criterio que ya usa showCalendarioCompleto(): para 2026 el calendario de
+  // cada línea arranca ahí (antes de eso los datos vivían en el Excel y no son
+  // comparables/confiables dentro de la app); en años posteriores arranca desde la 1.
+  var SEM_INICIO=(anio===2026)?38:1;
 
   // Selector de año (los planes generados desde Plan Mtto pueden llegar hasta 10 años adelante)
   var _anioMin=currentYear()-1, _anioMax=currentYear()+10;
@@ -40321,7 +40326,7 @@ function showPlanCalendario(areaId,linea){
 
   var CELL=20, COL_W=160, COL_F=50;
   var semanas=[];
-  for(var s=1;s<=52;s++) semanas.push(s);
+  for(var s=SEM_INICIO;s<=52;s++) semanas.push(s);
 
   var html='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">'
     +'<button onclick="showPlanDetalle(\''+areaId+'\',\''+linea.replace(/'/g,"\\'")+'\')" style="padding:6px 12px;background:#f1f5f9;border:none;border-radius:8px;font-size:12px;font-weight:700;color:#374151;cursor:pointer">← Volver</button>'
@@ -40490,9 +40495,9 @@ function showPlanCalendario(areaId,linea){
   Object.keys(bucketed).sort(function(a,b){ return (bucketOrden[a]||0)-(bucketOrden[b]||0); }).forEach(function(bucket){
     var eqsEnBucket=Object.keys(bucketed[bucket]).sort();
     if(!eqsEnBucket.length) return;
-    html+='<tr style="background:#1a3c5e"><td colspan="54" style="padding:4px 8px;font-weight:800;font-size:10px;color:#fff;position:sticky;left:0;background:#1a3c5e">⏱️ '+bucket+'</td></tr>';
+    html+='<tr style="background:#1a3c5e"><td colspan="'+semanas.length+'" style="padding:4px 8px;font-weight:800;font-size:10px;color:#fff;position:sticky;left:0;background:#1a3c5e">⏱️ '+bucket+'</td></tr>';
     eqsEnBucket.forEach(function(eq){
-      html+='<tr style="background:#e2e8f0"><td colspan="54" style="padding:3px 8px;font-weight:800;font-size:10px;color:#1a3c5e;position:sticky;left:0;background:#e2e8f0">🔩 '+eq+'</td></tr>';
+      html+='<tr style="background:#e2e8f0"><td colspan="'+semanas.length+'" style="padding:3px 8px;font-weight:800;font-size:10px;color:#1a3c5e;position:sticky;left:0;background:#e2e8f0">🔩 '+eq+'</td></tr>';
       bucketed[bucket][eq].forEach(function(item,ai){
         _renderActRow(eq,item.act,item._actDef,ai);
       });
@@ -40502,7 +40507,7 @@ function showPlanCalendario(areaId,linea){
       var _hijosGrupo=_pm3GruposCubiertos.filter(function(g){return _normTxtAct(g.grupo)===_normTxtAct(eq);});
       if(_hijosGrupo.length){
         var _detId='pm3-grupodet-'+eq.replace(/[^a-zA-Z0-9]/g,'');
-        html+='<tr><td colspan="54" style="padding:2px 8px;background:#f8fafc">'
+        html+='<tr><td colspan="'+semanas.length+'" style="padding:2px 8px;background:#f8fafc">'
           +'<span onclick="_pm3ToggleGrupoDet(\''+_detId+'\')" id="'+_detId+'-lbl" data-n="'+_hijosGrupo.length+'" style="font-size:9px;font-weight:700;color:#1d4ed8;cursor:pointer">▸ Detalle del grupo preventivo ('+_hijosGrupo.length+')</span>'
           +'<div id="'+_detId+'" style="display:none;margin-top:4px;font-size:9px;color:#6b7280;line-height:1.6">'
           +_hijosGrupo.map(function(h){return '📍 '+h.equipo+' — dentro de este grupo';}).join('<br>')
@@ -40513,7 +40518,7 @@ function showPlanCalendario(areaId,linea){
 
   // Equipos sin ninguna actividad definida — al final
   equiposSinActividad.forEach(function(eq){
-    html+='<tr style="background:#e2e8f0"><td colspan="54" style="padding:3px 8px;font-weight:800;font-size:10px;color:#1a3c5e;position:sticky;left:0;background:#e2e8f0">🔩 '+eq+'</td></tr>';
+    html+='<tr style="background:#e2e8f0"><td colspan="'+semanas.length+'" style="padding:3px 8px;font-weight:800;font-size:10px;color:#1a3c5e;position:sticky;left:0;background:#e2e8f0">🔩 '+eq+'</td></tr>';
     html+='<tr style="background:#fff">'
       +'<td colspan="2" style="padding:3px 8px;font-size:9px;color:#9ca3af;font-style:italic;position:sticky;left:0;background:#fff">Sin plan de mantenimiento definido</td>';
     semanas.forEach(function(s){
@@ -40525,7 +40530,7 @@ function showPlanCalendario(areaId,linea){
   // Manual section
   if(manualItems.length){
     var manId='man-'+linea.replace(/\s+/g,'_');
-    html+='<tr style="background:#fef3c7"><td colspan="54" style="padding:4px 8px;position:sticky;left:0;background:#fef3c7">'
+    html+='<tr style="background:#fef3c7"><td colspan="'+semanas.length+'" style="padding:4px 8px;position:sticky;left:0;background:#fef3c7">'
       +'<button onclick="toggleManualRows(\''+manId+'\')" style="background:none;border:none;cursor:pointer;font-size:10px;font-weight:800;color:#92400e">▶ PM03 Lanzadas Manualmente ('+manualItems.length+')</button>'
       +'</td></tr>';
     // Actividades manuales únicas (componente+texto) sin definición formal — ofrecer formalizar en plan
@@ -40540,7 +40545,7 @@ function showPlanCalendario(areaId,linea){
     });
     var _manualUnicosList=Object.keys(_manualUnicos).map(function(k){return _manualUnicos[k];});
     if(_manualUnicosList.length){
-      html+='<tr style="background:#fffbeb"><td colspan="54" style="padding:4px 8px;position:sticky;left:0;background:#fffbeb">';
+      html+='<tr style="background:#fffbeb"><td colspan="'+semanas.length+'" style="padding:4px 8px;position:sticky;left:0;background:#fffbeb">';
       _manualUnicosList.forEach(function(u){
         html+='<button onclick="formalizarActividad(\''+areaId+'\',\''+linea.replace(/'/g,"\\'")+'\',\''+u.comp.replace(/'/g,"\\'")+'\',\''+u.act.replace(/'/g,"\\'")+'\')" style="padding:3px 8px;margin:2px 4px 2px 0;background:#1e3a8a;color:#fff;border:none;border-radius:5px;font-size:10px;cursor:pointer">📋 Formalizar "'+u.act+'"</button>';
       });
