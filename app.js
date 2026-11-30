@@ -22275,7 +22275,12 @@ var PROTOCOLOS_PM03 = {}; // Los protocolos se gestionan desde Admin → Protoco
 
 function getProtocoloPM03(linea,equipo,actividad){
   if(!linea) return null;
-  function _protoNorm(s){return (s||'').toString().trim().toLowerCase();}
+  // Mismo criterio de normalización (ignora acentos/mayúsculas/espacios) que ya usa
+  // _normTxtAct() en el Calendario de Plan Mtto -- se reutiliza aquí para que un
+  // protocolo no deje de encontrarse solo por una diferencia de acento/mayúscula
+  // entre el nombre del componente/equipo y el del protocolo (ej. "Lavandería" vs
+  // "Lavanderia").
+  function _protoNorm(s){return _normTxtAct(s);}
   var nLinea=_protoNorm(linea), nEquipo=_protoNorm(equipo), nAct=_protoNorm(actividad);
   function _protoToResult(s){
     return {equipo:s.equipo,equipoSecundario:s.equipo_secundario,codigo:s.codigo||'REG-MTT-002.02',actividades:s.actividades||[],firmasRequeridas:Array.isArray(s.firmas_requeridas)?s.firmas_requeridas:null};
@@ -39213,8 +39218,12 @@ function _guardarEditActividadFinal(id,desc,comp,freq,motivo,protocolo,fechaDeto
   var nCorregidas=0;
   if(oldDesc!==desc||oldComp!==comp){
     var compClaveVieja=oldComp||'General';
+    // Mismo criterio de normalización (ignora acentos/mayúsculas/espacios) que ya se
+    // usa unas líneas abajo para la regeneración por cambio de frecuencia -- antes
+    // este match era exacto y un simple acento/mayúscula distinto dejaba la PM03 ya
+    // generada sin actualizar (huérfana del nuevo texto).
     var afectadas=PM03_PLAN.filter(function(x){
-      return x.linea===p.linea && (x.componente||'General')===compClaveVieja && x.actividad===oldDesc;
+      return x.linea===p.linea && _normTxtAct(x.componente||'General')===_normTxtAct(compClaveVieja) && _normTxtAct(x.actividad)===_normTxtAct(oldDesc);
     });
     if(afectadas.length){
       afectadas.forEach(function(x){ x.actividad=desc; x.componente=comp; });
