@@ -38508,6 +38508,15 @@ function _getPM3KPIs(linea){
   return {total:todas.length,cerradas:cerradas.length,enTiempo:enTiempo.length,tarde:tarde.length,pendientes:todas.length-cerradas.length};
 }
 
+// Marca visual (⭐) para líneas que Jorge está documentando/corrigiendo activamente
+// en el Plan Mtto (ej. Oficinas administrativas, Casetas de vigilancia). Puramente
+// cosmética -- catálogo listas_config clave 'lineas_en_progreso' (mismo patrón ya
+// usado en pm3_grupos_cubiertos), se actualiza a mano según se van trabajando líneas.
+function _lineaEnProgreso(linea){
+  var l=(LISTAS&&LISTAS.lineas_en_progreso)||[];
+  return l.indexOf(linea)>=0;
+}
+
 function renderPlanArea(areaId){
   var cont=document.getElementById('plan-content');
   if(!cont) return;
@@ -38533,7 +38542,7 @@ function renderPlanArea(areaId){
       var pctCol=pct>=80?'#14532d':pct>=50?'#78350f':'#7f1d1d';
       html+='<div onclick="showPlanDetalle(\''+areaId+'\',\''+linea+'\')" style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:12px;margin-bottom:8px;cursor:pointer;display:flex;align-items:center;justify-content:space-between">'
         +'<div style="flex:1">'
-        +'<div style="font-size:14px;font-weight:800;color:#1a3c5e">'+linea+'</div>'
+        +'<div style="font-size:14px;font-weight:800;color:#1a3c5e">'+(_lineaEnProgreso(linea)?'⭐ ':'')+linea+'</div>'
         +(kpi.total>0?'<div style="font-size:11px;color:#6b7280;margin-top:2px">'+kpi.total+' planeadas · '+kpi.cerradas+' cerradas · '+pct+'%</div>':'<div style="font-size:11px;color:#9ca3af">Sin PM03 registradas</div>')
         +'</div>'
         +'<span style="color:#9ca3af;font-size:18px">›</span>'
@@ -38546,7 +38555,7 @@ function renderPlanArea(areaId){
 function renderPlanLinea(areaId,linea){
   var cont=document.getElementById('plan-content');
   if(!cont) return;
-  document.getElementById('plan-topbar-sub').textContent=linea;
+  document.getElementById('plan-topbar-sub').textContent=(_lineaEnProgreso(linea)?'⭐ ':'')+linea;
 
   var propias=PLAN_ACTIVIDADES.filter(function(p){return _matchAreaLinea(p.area_id,p.linea,areaId,linea);});
 
@@ -40178,7 +40187,7 @@ function showPlanCalendario(areaId,linea){
   var cont=document.getElementById('plan-content');
   if(!cont) return;
   window._screenPlanVista={vista:'calendario',areaId:areaId,linea:linea};
-  document.getElementById('plan-topbar-sub').textContent=linea+' — Calendario';
+  document.getElementById('plan-topbar-sub').textContent=(_lineaEnProgreso(linea)?'⭐ ':'')+linea+' — Calendario';
   // Este calendario lee PM03_PLAN directo (para pintar "Sin prog." / lo ya
   // programado) -- antes no esperaba a que esa tabla terminara de sincronizar,
   // así que una carga grande (ej. las 132 PM03 de Lámpara UV cargadas por SQL,
