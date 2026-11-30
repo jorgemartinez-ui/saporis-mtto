@@ -15333,14 +15333,30 @@ function syncSupabase(){
     var localEq=loadDB('equipos_linea',[]);
     var eqSyncedIds=new Set(rows.map(function(r){return r.id;}));
     var localSoloEq=localEq.filter(function(l){return !eqSyncedIds.has(l.id);});
-    if(localSoloEq.length){
-      setTimeout(function(){
-        localSoloEq.forEach(function(e){ supaFetch('equipos_linea','POST',e,'').catch(function(){}); });
-      },2000);
-    }
-    EQUIPOS_LINEA=rows.concat(localSoloEq);
-    saveDB('equipos_linea',EQUIPOS_LINEA);
-    _syncSubExito('plan','equipos_linea');
+    // Fix 2026-11-30: mismo problema que ya se corrigió en plan_actividades
+    // (2026-11-23): un equipo dado de baja en Supabase (activo=false, desde
+    // el admin en este u otro dispositivo) no viene en la lista de activos,
+    // y este dispositivo lo trataba como "pendiente de guardar" y lo volvía
+    // a subir ACTIVO (revivía el equipo que se acababa de eliminar). Ahora se
+    // consultan los IDs dados de baja: esos se quitan del dispositivo y no se
+    // re-suben. Si esa consulta falla, se conservan localmente pero NO se
+    // re-suben en esta vuelta (se reintenta en la siguiente sincronización).
+    var _aplicarEq=function(inactivosIds,puedeResubir){
+      var soloPend=localSoloEq.filter(function(l){return !inactivosIds.has(l.id);});
+      if(puedeResubir&&soloPend.length){
+        setTimeout(function(){
+          soloPend.forEach(function(e){ supaFetch('equipos_linea','POST',e,'').catch(function(){}); });
+        },2000);
+      }
+      EQUIPOS_LINEA=rows.concat(soloPend);
+      saveDB('equipos_linea',EQUIPOS_LINEA);
+      _syncSubExito('plan','equipos_linea');
+    };
+    if(!localSoloEq.length){ _aplicarEq(new Set(),false); return; }
+    supaFetch('equipos_linea','GET',null,'activo=eq.false&select=id&limit=10000').then(function(inact){
+      if(!Array.isArray(inact)){ _aplicarEq(new Set(),false); return; }
+      _aplicarEq(new Set(inact.map(function(r){return r.id;})),true);
+    }).catch(function(){ _aplicarEq(new Set(),false); });
   }).catch(function(){_syncSubFallo('plan','equipos_linea',_sincronizarEquiposLinea);});
   }
   _sincronizarEquiposLinea();
