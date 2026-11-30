@@ -3019,6 +3019,25 @@ function abrirCierrePM03(id){
               }).join('')
             +'</div>'
           )
+          : a.esCementerio
+          ? (
+            // Checklist dinámico del Cementerio de Equipos: Sigue / Dar de baja, en vez de
+            // Bien/Regular/Reprogramar — "Dar de baja" nunca genera una PM03 de seguimiento
+            // (no usa el código 'C'), solo notifica a administradores (pm3SetEstadoCementerio).
+            '<div style="font-size:.72rem;font-weight:700;color:#6b7280;margin-bottom:4px">Estado</div>'
+            +'<div style="display:flex;gap:4px;margin-bottom:8px">'
+            +['SIGUE','BAJA'].map(function(e){
+                var sel=curF===e;
+                var bg=e==='SIGUE'?'#dcfce7':'#fee2e2';
+                var col=e==='SIGUE'?'#16a34a':'#dc2626';
+                var lbl=e==='SIGUE'?'✅ Sigue':'🏷️ Dar de baja';
+                return '<button id="pm3-cem-'+a.id+'-'+e+'" onclick="pm3SetEstadoCementerio(\''+id+'\','+a.id+',\''+e+'\')" '
+                  +'style="flex:1;padding:8px 2px;border:2px solid '+(sel?col:'#e5e7eb')+';border-radius:6px;'
+                  +'background:'+(sel?bg:'#fff')+';font-weight:'+(sel?'800':'400')+';color:'+(sel?col:'#6b7280')+';cursor:pointer;font-size:.78rem">'+lbl+'</button>';
+              }).join('')
+            +'</div>'
+            +'<div id="pm3-aviso-baja-'+a.id+'" style="background:#fee2e2;border-radius:6px;padding:6px 8px;font-size:.75rem;color:#dc2626;margin-bottom:6px;display:'+(curF==='BAJA'?'block':'none')+'">⚠️ Se notificó a los administradores para dar de baja este equipo del Cementerio de Equipos</div>'
+          )
           : (
             // Estado inicial
             '<div style="font-size:.72rem;font-weight:700;color:#6b7280;margin-bottom:4px">Estado Inicial</div>'
@@ -22283,7 +22302,20 @@ function getProtocoloPM03(linea,equipo,actividad){
   function _protoNorm(s){return _normTxtAct(s);}
   var nLinea=_protoNorm(linea), nEquipo=_protoNorm(equipo), nAct=_protoNorm(actividad);
   function _protoToResult(s){
-    return {equipo:s.equipo,equipoSecundario:s.equipo_secundario,codigo:s.codigo||'REG-MTT-002.02',actividades:s.actividades||[],firmasRequeridas:Array.isArray(s.firmas_requeridas)?s.firmas_requeridas:null};
+    var _acts=s.actividades||[];
+    // Caso especial: el checklist del Cementerio de Equipos se arma en vivo a partir
+    // del registro real (CEMENTERIO_EQUIPOS, pantalla "Activos - Cementerio de Equipos"),
+    // así que si se da de alta o de baja un equipo ahí, este checklist lo refleja solo
+    // la próxima vez que se abra (no requiere tocar este protocolo manualmente).
+    if(_protoNorm(s.linea)==='almacen de equipos sin uso (cementerio)'&&_protoNorm(s.equipo)==='almacen de equipos sin uso (cementerio)'){
+      _acts=_acts.concat((CEMENTERIO_EQUIPOS||[]).map(function(eq){
+        var h=0; for(var i=0;i<eq.id.length;i++){h=((h<<5)-h+eq.id.charCodeAt(i))|0;}
+        return {id:2000000+(Math.abs(h)%1000000),hrs:0.05,tipo:'Inspección',esCementerio:true,
+          desc:eq.nombre+(eq.modelo?' — '+eq.modelo:''),
+          comoSeHace:'Verificar que el equipo siga presente físicamente (estado de referencia: '+(eq.estado||'—')+').'};
+      }));
+    }
+    return {equipo:s.equipo,equipoSecundario:s.equipo_secundario,codigo:s.codigo||'REG-MTT-002.02',actividades:_acts,firmasRequeridas:Array.isArray(s.firmas_requeridas)?s.firmas_requeridas:null};
   }
   // Buscar primero en protocolos de Supabase (dinámicos), filtrando por línea
   var candidatos=PROTOCOLOS_PM03_SUPA.filter(function(s){
@@ -23222,6 +23254,69 @@ function pm3SetEstadoLoto(pmId, actId, estado){
     btn.style.color=sel?col:'#6b7280';
     btn.style.fontWeight=sel?'800':'400';
   });
+}
+
+// Botones Sigue/Dar de baja del checklist dinámico del Cementerio de Equipos —
+// función aparte de pm3SetEstadoCampo (igual que pm3SetEstadoLoto) para no tocar
+// en nada el comportamiento de las demás actividades (Bien/Regular/Reprogramar).
+// "Dar de baja" NUNCA genera una PM03 de seguimiento (no usa el código 'C' que
+// dispara esa lógica) — en vez de eso, notifica a los administradores a través
+// del mismo buzón de Alertas que ya usan los checklists DOR (ver dorRenderAlertas).
+// Esto debería ser poco frecuente: si un equipo se vende, lo normal es que el
+// admin lo dé de baja directo desde el botón de Cementerio de Equipos.
+function pm3SetEstadoCementerio(pmId, actId, estado){
+  var p=PM03_PLAN.find(function(x){return x.id===pmId;});
+  if(!p) return;
+  if(!p.actividadesEstadoFinal) p.actividadesEstadoFinal={};
+  if(!p.actividadesEstado) p.actividadesEstado={};
+  var previo=p.actividadesEstadoFinal[actId];
+  p.actividadesEstadoFinal[actId]=estado;
+  p.actividadesEstado[actId]=estado;
+  saveDB('pm03_plan',PM03_PLAN);
+  pm3SaveCacheSupa(pmId);
+
+  ['SIGUE','BAJA'].forEach(function(e){
+    var btn=document.getElementById('pm3-cem-'+actId+'-'+e);
+    if(!btn) return;
+    var sel=e===estado;
+    var bg=e==='SIGUE'?'#dcfce7':'#fee2e2';
+    var col=e==='SIGUE'?'#16a34a':'#dc2626';
+    btn.style.background=sel?bg:'#fff';
+    btn.style.borderColor=sel?col:'#e5e7eb';
+    btn.style.color=sel?col:'#6b7280';
+    btn.style.fontWeight=sel?'800':'400';
+  });
+  var aviso=document.getElementById('pm3-aviso-baja-'+actId);
+  if(aviso) aviso.style.display=estado==='BAJA'?'block':'none';
+
+  if(estado==='BAJA'&&previo!=='BAJA'){
+    var proto=_pm3ProtocoloEfectivo(p);
+    var act=proto&&proto.actividades?proto.actividades.find(function(x){return x.id===actId;}):null;
+    var alerta={
+      id: genID('ALDOR'),
+      checklistId: pmId,
+      tipoChecklist: 'cementerio_equipos',
+      tipoLabel: '🏷️ Cementerio de Equipos — Dar de baja',
+      puntoTexto: act?act.desc:('Equipo #'+actId),
+      comentario: '',
+      iniciales: '',
+      hora: new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}),
+      turno: '',
+      fecha: todayStr(),
+      tecnicoNombre: currentUser.nombre,
+      estado: 'abierta',
+      creadoTs: Date.now(),
+      enteradoPor: '',
+      enteradoTs: 0
+    };
+    DOR_ALERTAS.unshift(alerta);
+    saveDB('dor_alertas',DOR_ALERTAS);
+    supaFetch('dor_alertas','POST',{
+      id:alerta.id,checklist_id:alerta.checklistId,tipo_checklist:alerta.tipoChecklist,tipo_label:alerta.tipoLabel,
+      punto_texto:alerta.puntoTexto,comentario:alerta.comentario,iniciales:alerta.iniciales,hora:alerta.hora,turno:alerta.turno,fecha:alerta.fecha,
+      tecnico_nombre:alerta.tecnicoNombre,estado:alerta.estado,creado_ts:alerta.creadoTs
+    },'').catch(function(){});
+  }
 }
 
 // Despliega/oculta el texto "Cómo se hace" de una actividad (paso a paso definido
