@@ -43,9 +43,88 @@ function _mostrarAvisoNuevaVersion(){
 }
 
 document.addEventListener('visibilitychange', function(){
-  if(document.visibilityState==='visible') _checkNuevaVersion();
+  if(document.visibilityState==='visible'){ _checkNuevaVersion(); _checkForzarLogout(); }
 });
 setInterval(_checkNuevaVersion, 10*60*1000);
+setInterval(_checkForzarLogout, 10*60*1000);
+
+// ================================================================
+// APAGÓN GENERAL (admin) — cierra la sesión de todos los usuarios
+// conectados. Aquí no hay "sesión de servidor" real que revocar (mientras
+// RLS siga abierto, la llave pública siempre puede seguir escribiendo), así
+// que esto se resuelve con una bandera en la tabla 'config' que cada
+// dispositivo revisa por su cuenta -- mismo mecanismo que el aviso de
+// nueva versión de arriba (intervalo + al volver a la pestaña), más una
+// revisión extra al reanudar sesión en syncSupabase (para el caso de un
+// dispositivo que abre la app días después del apagón).
+// ================================================================
+function dispararApagonGlobal(){
+  if(!currentUser||currentUser.rol!=='super'){showAlert('Sin permisos','error');return;}
+  var pwd=prompt('Escribe la contraseña de confirmación para cerrar la sesión de TODOS los usuarios:');
+  if(pwd===null) return;
+  if(pwd!==SUPER_PWD){showAlert('Contraseña incorrecta.','error');return;}
+  supaUpsert('config',{key:'forzar_logout_ts',value:String(Date.now())}).then(function(){
+    showAlert('🔴 Apagón enviado — las sesiones abiertas verán el aviso de 10 min.','success');
+  }).catch(function(){showAlert('No se pudo enviar el apagón (revisa tu conexión).','error');});
+}
+
+function _checkForzarLogout(){
+  if(!currentUser) return;
+  if(window._apagonEnCurso) return;
+  supaFetch('config','GET',null,'key=eq.forzar_logout_ts').then(function(rows){
+    if(!rows||!rows.length) return;
+    var ts=parseInt(rows[0].value,10);
+    if(!ts) return;
+    var sess=loadDB('session',null);
+    var loginTs=(sess&&sess.loginTs)||0;
+    if(ts>loginTs) _mostrarApagonBanner();
+  }).catch(function(){});
+}
+
+function _mostrarApagonBanner(){
+  if(window._apagonEnCurso) return;
+  if(document.getElementById('aviso-apagon')) return;
+  window._apagonEnCurso=true;
+  var bar=document.createElement('div');
+  bar.id='aviso-apagon';
+  bar.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#b91c1c;color:#fff;padding:10px 16px;text-align:center;font-family:Nunito,sans-serif;font-size:.85rem;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.25)';
+  var span=document.createElement('span');
+  bar.appendChild(span);
+  var btn=document.createElement('button');
+  btn.textContent='Cerrar sesión ahora';
+  btn.style.cssText='margin-left:10px;background:#fff;color:#b91c1c;border:none;border-radius:6px;padding:4px 10px;font-weight:700;cursor:pointer';
+  bar.appendChild(btn);
+  if(document.body) document.body.appendChild(bar);
+
+  var minutos=10;
+  function render(){span.textContent='🔴 Reseteo general por actualización — guarda tu trabajo. Tus datos ya guardados están a salvo. Sesión se cierra en '+minutos+' min.';}
+  render();
+
+  var blinkOn,blinkOff,cuenta;
+  var cerrar=function(){
+    clearInterval(cuenta);
+    clearTimeout(blinkOn);clearTimeout(blinkOff);
+    if(bar.parentNode) bar.parentNode.removeChild(bar);
+    window._apagonEnCurso=false;
+    doLogout();
+  };
+  btn.onclick=cerrar;
+
+  cuenta=setInterval(function(){
+    minutos--;
+    if(minutos<=0){cerrar();return;}
+    render();
+  },60000);
+
+  // Parpadeo: visible 2s, oculto .5s, en bucle mientras el aviso siga activo.
+  (function blink(){
+    bar.style.visibility='visible';
+    blinkOn=setTimeout(function(){
+      bar.style.visibility='hidden';
+      blinkOff=setTimeout(blink,500);
+    },2000);
+  })();
+}
 
 // ================================================================
 // DB
@@ -534,7 +613,7 @@ function doLogin(){
   const errEl=document.getElementById('login-error');
   if(u==='superusuario'&&p===SUPER_PWD){
     currentUser={id:'u_super',username:'superusuario',nombre:'Super Usuario',rol:'super'};
-    saveDB('session',{id:'u_super',rol:'super',nombre:'Super Usuario'});
+    saveDB('session',{id:'u_super',rol:'super',nombre:'Super Usuario',loginTs:Date.now()});
     renderMenu();showScreen('screen-menu');
     // syncSupabase espera a que termine el intento de token real (exito o no) --
     // antes corria en paralelo con un setTimeout fijo y casi siempre le ganaba
@@ -546,7 +625,7 @@ function doLogin(){
   if(!found){errEl.textContent='Usuario o contraseña incorrectos.';errEl.classList.remove('hidden');return;}
   if(found.activo===false){errEl.textContent='Esta cuenta fue desactivada. Contacta a un administrador.';errEl.classList.remove('hidden');return;}
   errEl.classList.add('hidden');
-  currentUser=found;saveDB('session',{id:found.id,rol:found.rol});
+  currentUser=found;saveDB('session',{id:found.id,rol:found.rol,loginTs:Date.now()});
   renderMenu();showScreen('screen-menu');
   // Sesion real de Supabase Auth en segundo plano (no bloquea el login si falla).
   // syncSupabase espera a que esto termine (exito o no) para no usar la llave
@@ -4745,7 +4824,13 @@ function renderAdminUs(cont){
           +_opcionesRolesCustomHtml(null)
         +'</select></div>'
       +'<button type="button" class="btn btn-primary" onclick="agregarUsuario()">➕ Agregar</button>'
-    +'</div>';
+    +'</div>'
+    +(currentUser&&currentUser.rol==='super'?(
+    '<div class="card mt12" style="border:2px solid #b91c1c"><div class="card-title mb8" style="color:#b91c1c">🔴 Zona de riesgo</div>'
+      +'<div style="font-size:12px;color:#6b7280;margin-bottom:8px">Cierra la sesión de TODOS los usuarios conectados. A cada uno le aparece un aviso de 10 min para guardar su trabajo antes de salir.</div>'
+      +'<button type="button" class="btn" style="background:#b91c1c;color:#fff" onclick="dispararApagonGlobal()">🔴 Apagón: cerrar todas las sesiones</button>'
+    +'</div>'
+    ):'');
 }
 
 function verDetalleUsuario(uid){
@@ -15216,6 +15301,7 @@ function mostrarEstadoCargaSiAplica(cont,clave){
 }
 
 function syncSupabase(){
+  _checkForzarLogout();
   cargarProtocolosSupa();
   cargarChecklistConfig();
   setTimeout(actualizarAlertaVacaciones, 2000);
