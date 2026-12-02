@@ -16017,8 +16017,13 @@ function syncSupabase(){
     }
   }).catch(function(){});
   supaFetch('kpi_comentarios','GET',null,'order=anio.asc,mes.asc').then(function(rows){if(rows&&rows.length){KPI_COMENTARIOS=rows;saveDB('kpi_comentarios',KPI_COMENTARIOS);}}).catch(function(){});
-  supaFetch('roles_custom','GET',null,'order=nombre.asc').then(function(rows){if(rows&&rows.length){ROLES_CUSTOM=rows;saveDB('roles_custom',ROLES_CUSTOM);}}).catch(function(){});
-  supaFetch('permisos_rol','GET',null,null).then(function(rows){if(rows&&rows.length){PERMISOS_ROL=rows;saveDB('permisos_rol',PERMISOS_ROL);}}).catch(function(){});
+  // roles_custom/permisos_rol: al terminar de llegar, se vuelve a pintar el menu del
+  // rol personalizado (renderMenuRolCustom) -- sin esto, un dispositivo que todavia no
+  // tenia el rol/los permisos guardados localmente (login nuevo, cache limpia, etc.)
+  // pinta el menu con datos viejos/vacios y el usuario no ve ningun boton, aunque el
+  // rol si exista bien guardado en Supabase. Fix pedido por Jorge 2026-12-02.
+  supaFetch('roles_custom','GET',null,'order=nombre.asc').then(function(rows){if(rows&&rows.length){ROLES_CUSTOM=rows;saveDB('roles_custom',ROLES_CUSTOM);}renderMenuRolCustom();}).catch(function(){});
+  supaFetch('permisos_rol','GET',null,null).then(function(rows){if(rows&&rows.length){PERMISOS_ROL=rows;saveDB('permisos_rol',PERMISOS_ROL);}renderMenuRolCustom();}).catch(function(){});
   supaFetch('inspecciones','GET',null,'order=created_at.desc&limit=2000').then(function(rows){if(rows&&rows.length){INSPECCIONES=rows;saveDB('inspecciones',INSPECCIONES);}}).catch(function(){});
   // Process offline queue
   setTimeout(processSyncQueue, 2000);
@@ -38608,9 +38613,16 @@ function showPlanMantenimiento(){
 // Técnico tiene acceso a Plan Mtto en modo solo lectura: ve menú/área/línea/calendario/
 // historial/listado/imprimir-exportar igual que siempre, pero no puede crear, editar ni
 // eliminar actividades, ni usar "Comparar con otra máquina" (que agrega/quita en lote).
-// Admin/super no cambian en nada — esta función solo devuelve true para rol técnico.
+// Admin/super no cambian en nada — esta función solo devuelve true para rol técnico,
+// y además para cualquier rol personalizado (ROLES_CUSTOM) al que se le haya puesto
+// nivel "lectura" en el botón "planmtto" desde Administrar → Roles personalizados
+// (ej. director_operaciones / Jazael Esqueda). Si ese rol tiene nivel "escritura" o
+// "ninguno" en planmtto, esta función no lo afecta. Pedido por Jorge 2026-12-02.
 function _planSoloLectura(){
-  return !!(currentUser && currentUser.rol==='tecnico');
+  if(!currentUser) return false;
+  if(currentUser.rol==='tecnico') return true;
+  if(rolEsCustom(currentUser.rol) && nivelPermisoRol(currentUser.rol,'planmtto')==='lectura') return true;
+  return false;
 }
 
 // #plan-content es un lienzo compartido (igual que #screen-ordenes): el menú
