@@ -2535,6 +2535,19 @@ function renderPM03(){
     if(p.estado==='reprogramada') return false;
     return semsUsar.indexOf(p.semana)>=0 && (p.año||2026)===año;
   });
+  // Folio duplicado en memoria local: a veces PM03_PLAN (copia local/offline del
+  // dispositivo) trae el mismo id más de una vez aunque en Supabase exista una
+  // sola fila -- se veía la misma tarjeta repetida dos veces en esta lista
+  // (casos reportados por Jorge: TIMSA, Planta 2). Defensivo: quedarse solo con
+  // la primera aparición de cada id antes de contar o pintar nada.
+  (function(){
+    var vistosId={};
+    todas=todas.filter(function(p){
+      if(vistosId[p.id]) return false;
+      vistosId[p.id]=true;
+      return true;
+    });
+  })();
   var misPlan = todas; // Todos los roles ven todas las PM03 de la semana
 
   // Selector de filtros
