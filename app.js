@@ -25826,8 +25826,10 @@ function _renderPM02Asignar(){
     +'<button onclick="showPM02EnEspera()" style="padding:6px 12px;background:#374151;color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer">⏸️ En Espera Prio C</button>'
     +'</div>'
     +'</div>'
-    +'<div id="pm02-ritmo"></div>'
-    +'<div id="pm02-resumen-asignar"></div>';
+    +'<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">'
+    +'<div id="pm02-resumen-asignar" style="flex:1;min-width:280px"></div>'
+    +'<div id="pm02-ritmo" style="flex:1;min-width:280px"></div>'
+    +'</div>';
   renderRitmoPM02();
   renderResumenPM02Asignar();
 
