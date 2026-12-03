@@ -2505,6 +2505,9 @@ function showPM03(){window._pm3FiltroTec='';window._pm3FiltroEstado='todas';wind
 var _pm3FiltroSem  = 0; // 0 = semana actual
 var _pm3FiltroMes  = 0;
 var _pm3FiltroAnio = 0;
+// Modo de asignación múltiple (admin/super) -- pedido por Jorge 2026-12-03
+var _pm3MultiMode  = false;
+var _pm3MultiSel   = {}; // {id: true}
 
 function showPM03Filtros(){
   _pm3FiltroSem  = currentWeek();
@@ -2527,10 +2530,11 @@ function renderPM03(){
   if(!window._pm3FiltroLinea)  window._pm3FiltroLinea='';
 
   var todas = PM03_PLAN.filter(function(p){
-    // Si filtro es por_reprogramar: solo las marcadas explícitamente, sin importar semana
-    if(window._pm3FiltroEstado==='por_asignar'){
-      return p.estado!=='cerrada'&&p.estadoFlujo==='por_reprogramar';
-    }
+    // Fix pedido por Jorge 2026-12-03: antes, con el chip "Sin asignar" activo,
+    // aquí se ignoraba la semana/mes por completo y además se comparaba contra
+    // estadoFlujo==='por_reprogramar' (reprogramación), no contra "sin asignar"
+    // -- por eso salían PM03 de otras semanas. El filtro real de "sin asignar"
+    // ya se aplica más abajo, sobre datos ya acotados a la semana/mes elegidos.
     // Excluir reprogramadas (ya tienen su nueva PM en la semana correcta)
     if(p.estado==='reprogramada') return false;
     return semsUsar.indexOf(p.semana)>=0 && (p.año||2026)===año;
@@ -2612,12 +2616,29 @@ function renderPM03(){
     +'<button onclick="window._pm3FiltroEstado=\'todas\';renderPM03()" style="padding:5px 10px;border-radius:20px;border:1.5px solid '+(window._pm3FiltroEstado==='todas'?'#1a3c5e':'#d1d5db')+';background:'+(window._pm3FiltroEstado==='todas'?'#1a3c5e':'#fff')+';color:'+(window._pm3FiltroEstado==='todas'?'#fff':'#374151')+';font-size:.78rem;font-weight:600;cursor:pointer">Todas</button>'
     +'<button onclick="window._pm3FiltroEstado=\'abierta\';renderPM03()" style="padding:5px 10px;border-radius:20px;border:1.5px solid '+(window._pm3FiltroEstado==='abierta'?'#f59e0b':'#d1d5db')+';background:'+(window._pm3FiltroEstado==='abierta'?'#fef3c7':'#fff')+';color:'+(window._pm3FiltroEstado==='abierta'?'#92400e':'#374151')+';font-size:.78rem;font-weight:600;cursor:pointer">Abiertas</button>'
     +'<button onclick="window._pm3FiltroEstado=\'cerrada\';renderPM03()" style="padding:5px 10px;border-radius:20px;border:1.5px solid '+(window._pm3FiltroEstado==='cerrada'?'#16a34a':'#d1d5db')+';background:'+(window._pm3FiltroEstado==='cerrada'?'#dcfce7':'#fff')+';color:'+(window._pm3FiltroEstado==='cerrada'?'#166534':'#374151')+';font-size:.78rem;font-weight:600;cursor:pointer">Cerradas</button>'
-    +'<button onclick="window._pm3FiltroEstado=\'por_asignar\';renderPM03()" style="padding:5px 10px;border-radius:20px;border:1.5px solid '+(window._pm3FiltroEstado==='por_asignar'?'#7c3aed':'#d1d5db')+';background:'+(window._pm3FiltroEstado==='por_asignar'?'#ede9fe':'#fff')+';color:'+(window._pm3FiltroEstado==='por_asignar'?'#5b21b6':'#374151')+';font-size:.78rem;font-weight:600;cursor:pointer">📋 Por Asignar</button>'
+    +'<button onclick="window._pm3FiltroEstado=\'por_asignar\';renderPM03()" style="padding:5px 10px;border-radius:20px;border:1.5px solid '+(window._pm3FiltroEstado==='por_asignar'?'#7c3aed':'#d1d5db')+';background:'+(window._pm3FiltroEstado==='por_asignar'?'#ede9fe':'#fff')+';color:'+(window._pm3FiltroEstado==='por_asignar'?'#5b21b6':'#374151')+';font-size:.78rem;font-weight:600;cursor:pointer">⚠️ Sin asignar</button>'
     +'</div>'
     +'<div style="display:flex;gap:6px;padding:0 16px 8px;flex-wrap:wrap">'
     +'<select class="form-control" style="flex:1;padding:6px;font-size:.82rem" onchange="window._pm3FiltroTec=this.value;renderPM03()">'+tecOpts+'</select>'
     +'<select class="form-control" style="flex:1;padding:6px;font-size:.82rem" onchange="window._pm3FiltroLinea=this.value;renderPM03()">'+lineaOpts+'</select>'
     +'</div>';
+
+  // Asignación múltiple (admin/super) -- pedido por Jorge 2026-12-03: permite
+  // seleccionar varias PM03 de la lista (de cualquier línea/área) y asignarlas
+  // de un jalón a un técnico, sin entrar al detalle de cada una.
+  if(isAdmin){
+    if(window._pm3MultiMode){
+      var nSel=Object.keys(window._pm3MultiSel||{}).length;
+      html+='<div style="background:#ede9fe;border:1.5px solid #7c3aed;border-radius:10px;margin:0 16px 10px;padding:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
+        +'<span style="font-size:.8rem;font-weight:700;color:#5b21b6;flex:1 1 100%">✅ '+nSel+' seleccionada(s)</span>'
+        +'<select id="pm3-multi-tec" class="form-control" style="flex:1;padding:6px;font-size:.82rem"><option value="">Técnico…</option>'+getTecnicos().map(function(u){return '<option value="'+u.id+'">'+u.nombre+'</option>';}).join('')+'</select>'
+        +'<button onclick="asignarMultiplesPM03()" style="padding:7px 12px;border-radius:8px;border:none;background:#7c3aed;color:#fff;font-weight:700;font-size:.8rem;cursor:pointer">Asignar</button>'
+        +'<button onclick="_pm3ToggleMultiMode()" style="padding:7px 12px;border-radius:8px;border:1.5px solid #7c3aed;background:#fff;color:#5b21b6;font-weight:700;font-size:.8rem;cursor:pointer">Cancelar</button>'
+        +'</div>';
+    } else {
+      html+='<div style="padding:0 16px 10px"><button onclick="_pm3ToggleMultiMode()" style="padding:6px 12px;border-radius:20px;border:1.5px solid #7c3aed;background:#fff;color:#5b21b6;font-size:.78rem;font-weight:600;cursor:pointer">✅ Asignar varias</button></div>';
+    }
+  }
 
   var listaShow = pm3Filtrada.slice().sort(function(a,b){
     var la=(a.linea||''), lb=(b.linea||'');
@@ -2627,9 +2648,22 @@ function renderPM03(){
   if(listaShow.length===0){
     html+='<div class="card"><p style="color:var(--txt3);font-size:13px">Sin actividades para este período.</p></div>';
   } else {
-    html+='<div class="card">'+listaShow.map(function(p){
+    var multiActivo = isAdmin && !!window._pm3MultiMode;
+    // Agrupar por área -- pedido por Jorge 2026-12-03: proceso, envasado,
+    // servicios e instalaciones primero (en ese orden); lo que no caiga en esas
+    // 4 áreas (bodega, administrativo, otras o sin área) se agrupa al final bajo
+    // "Otras" para no perder de vista ninguna PM03.
+    var _pm3GruposOrden=['proceso','envasado','servicios','instalaciones','otras'];
+    var _pm3GruposLabel={proceso:'🧪 Proceso',envasado:'📦 Envasado',servicios:'⚙️ Servicios',instalaciones:'🏗️ Instalaciones',otras:'📍 Otras'};
+    var _pm3GrupoDe=function(p){
+      return _pm3GruposOrden.indexOf(p.area)>=0 && p.area!=='otras' ? p.area : 'otras';
+    };
+    var _pm3CardHTML=function(p){
       var liberada=p.estadoCalidad==='liberada';
-      return '<div class="ot-card pm03" onclick="showDetallePM03(\''+p.id+'\')" style="'+pm3BarraAvanceCSS(p)+'">'
+      var sel=!!(window._pm3MultiSel&&window._pm3MultiSel[p.id]);
+      var clickAttr=multiActivo?"_pm3ToggleSel('"+p.id+"')":"showDetallePM03('"+p.id+"')";
+      return '<div class="ot-card pm03" onclick="'+clickAttr+'" style="'+pm3BarraAvanceCSS(p)+(multiActivo&&sel?';background:#ede9fe;border:2px solid #7c3aed':'')+'">'
+        +(multiActivo?'<div style="font-size:12px;font-weight:700;color:#7c3aed;margin-bottom:4px">'+(sel?'☑️ Seleccionada':'⬜ Seleccionar')+'</div>':'')
         +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px">'
         +'<span style="font-size:11px;color:var(--txt3);font-weight:700">'+pm3FolioHTML(p)+'</span>'
         +'<div style="display:flex;gap:4px;flex-wrap:wrap">'
@@ -2643,10 +2677,48 @@ function renderPM03(){
         +(p.horaInicio&&p.horaFin?'<div style="font-size:11px;color:var(--vd);margin-top:4px">⏱️ '+p.horaInicio+' – '+p.horaFin+'</div>':'')
         +'<div style="font-size:11px;color:var(--txt3);margin-top:4px">Sem '+p.semana+' · '+(p.tecnicoNombre||'Sin asignar')+'</div>'
         +'</div>';
-    }).join('')+'</div>';
+    };
+    html+='<div class="card">';
+    _pm3GruposOrden.forEach(function(gid){
+      var items=listaShow.filter(function(p){return _pm3GrupoDe(p)===gid;});
+      if(!items.length) return;
+      html+='<div style="font-family:Nunito,sans-serif;font-size:13px;font-weight:800;color:#1a3c5e;margin:10px 0 6px;padding-bottom:4px;border-bottom:2px solid #1a3c5e">'+_pm3GruposLabel[gid]+'</div>';
+      html+=items.map(_pm3CardHTML).join('');
+    });
+    html+='</div>';
   }
   if(isAdmin) html+='<button class="btn btn-outline mt8" onclick="showAdmin();setAdminTab(\'pm03carga\',null)">⚙️ Gestionar Plan PM03</button>';
   cont.innerHTML=html;
+}
+
+// Asignación múltiple de PM03 desde la lista por semana -- pedido por Jorge 2026-12-03
+function _pm3ToggleMultiMode(){
+  window._pm3MultiMode = !window._pm3MultiMode;
+  window._pm3MultiSel = {};
+  renderPM03();
+}
+function _pm3ToggleSel(id){
+  if(!window._pm3MultiSel) window._pm3MultiSel={};
+  if(window._pm3MultiSel[id]) delete window._pm3MultiSel[id];
+  else window._pm3MultiSel[id]=true;
+  renderPM03();
+}
+function asignarMultiplesPM03(){
+  var tecSel=document.getElementById('pm3-multi-tec');
+  if(!tecSel||!tecSel.value){showAlert('Selecciona un técnico','error');return;}
+  var tecId=tecSel.value, tecNom=tecSel.options[tecSel.selectedIndex].text;
+  var ids=Object.keys(window._pm3MultiSel||{});
+  if(!ids.length){showAlert('Selecciona al menos una PM03','error');return;}
+  var afectadas=[];
+  ids.forEach(function(id){
+    var p=PM03_PLAN.find(function(x){return x.id===id;});
+    if(p){p.tecnicoId=tecId;p.tecnicoNombre=tecNom;afectadas.push(p);}
+  });
+  saveDB('pm03_plan',PM03_PLAN);
+  afectadas.forEach(savePM03Supa);
+  showAlert('Asignadas '+afectadas.length+' PM03 a '+tecNom);
+  window._pm3MultiMode=false; window._pm3MultiSel={};
+  renderPM03();
 }
 var _pm3ImgsFetched={};
 function showDetallePM03(id){
@@ -2792,7 +2864,7 @@ function _renderDetallePM03(id,p){
     bannerRepro='<div style="background:#fef2f2;border:2px solid #dc2626;border-radius:14px;padding:12px;margin-bottom:12px;font-size:13px;color:#7f1d1d;font-weight:700">🔒 Semana '+p.semana+' no ejecutada a tiempo — esta PM03 quedó bloqueada (se movió una copia con sus datos a la semana actual). Solo el superusuario puede modificarla.</div>';
   }
 
-  document.getElementById('detalle-content').innerHTML=bannerRepro+`<div class="card"><div class="card-title">${p.esInspeccion?'✅ Inspección de Turno':'📅 '+p.linea}</div>${row('🔩 Componente',p.componente)}${row('🔧 Actividad',p.actividad)}${(function(){var _h=pm3HorasEstimadas(p);return row('⏱ Tiempo estimado',_h!=null?_h+' h':'Sin tiempo (el protocolo no tiene horas)');})()}${(function(){var _a=pm3ActividadPlanDe(p);return _a?row('🏭 Condición',paroTexto(_paroValor(_a.requiere_paro))):'';})()}${row('📅 Semana',p.semana?p.semana+' / '+p.año:'Sin programar')}${row('👤 Responsable de ejecutar',p.tecnicoNombre||'Sin asignar')}${row('🧑‍💼 Responsable de área',p.responsableAreaNombre||'Sin asignar')}${row('📋 Estado',p.estado||'abierta')}${p.reprogramadaPor?row('🔁 Reprogramada por',p.reprogramadaPor+(p.reprogramadaTs?' — '+fmtDateTime(p.reprogramadaTs):'')):''}${p.notaReprogramacion?row('📝 Motivo reprogramación',p.notaReprogramacion):''}${p.reprogramadaDe?row('⬅️ Generada al reprogramar',p.reprogramadaDe):''}${p.reprogramadaA?row('➡️ Reprogramada a',p.reprogramadaA):''}${p.horaInicio?row('🕐 Inicio',p.horaInicio):''}${p.horaFin?row('🕐 Fin',p.horaFin):''}${p.horaInicio&&p.horaFin?row('⏱️ Tiempo',diffMin(p.horaInicio,p.horaFin)+' min'):''}</div>
+  document.getElementById('detalle-content').innerHTML=bannerRepro+`<div class="card"><div class="card-title">${p.esInspeccion?'✅ Inspección de Turno':'📅 '+p.linea}</div>${row('🔩 Componente',p.componente)}${row('🔧 Actividad',p.actividad)}${(function(){var _h=pm3HorasEstimadas(p);return row('⏱ Tiempo estimado',_h!=null?_h+' h':'Sin tiempo (el protocolo no tiene horas)');})()}${(function(){var _a=pm3ActividadPlanDe(p);return _a?row('🏭 Condición',paroTexto(_paroValor(_a.requiere_paro))):'';})()}${row('📅 Semana',p.semana?p.semana+' / '+p.año:'Sin programar')}${row('👤 Responsable de ejecutar',p.tecnicoNombre||'Sin asignar')}${p.responsableAreaNombre?row('🧑‍💼 Responsable de área',p.responsableAreaNombre):''}${row('📋 Estado',p.estado||'abierta')}${p.reprogramadaPor?row('🔁 Reprogramada por',p.reprogramadaPor+(p.reprogramadaTs?' — '+fmtDateTime(p.reprogramadaTs):'')):''}${p.notaReprogramacion?row('📝 Motivo reprogramación',p.notaReprogramacion):''}${p.reprogramadaDe?row('⬅️ Generada al reprogramar',p.reprogramadaDe):''}${p.reprogramadaA?row('➡️ Reprogramada a',p.reprogramadaA):''}${p.horaInicio?row('🕐 Inicio',p.horaInicio):''}${p.horaFin?row('🕐 Fin',p.horaFin):''}${p.horaInicio&&p.horaFin?row('⏱️ Tiempo',diffMin(p.horaInicio,p.horaFin)+' min'):''}</div>
   ${(p.origenPM02||p.origenOT||_pm3OrigenIdDesdeTexto(p.actividad))?(function(){
     var origenId=p.origenPM02||p.origenOT||_pm3OrigenIdDesdeTexto(p.actividad);
     var o2=ORDENES.find(function(x){return x.id===origenId;});
@@ -6219,7 +6291,7 @@ function renderAdminPM03(cont){
     <div class="form-group"><label class="form-label">Actividad</label><textarea class="form-control" id="p3-act"></textarea></div>
     <div class="form-group"><label class="form-label">Semana</label><select class="form-control" id="p3-sem">${sems.map(s=>`<option value="${s}" ${s===currentWeek()?'selected':''}>Semana ${s}</option>`).join('')}</select></div>
     <div class="form-group"><label class="form-label">Responsable de ejecutar</label><select class="form-control" id="p3-tec"><option value="">Sin asignar</option>${tecs.map(t=>`<option value="${t.id}">${t.nombre}</option>`).join('')}</select></div>
-    <div class="form-group"><label class="form-label">Responsable de área</label><select class="form-control" id="p3-resp-area"><option value="">Sin asignar</option>${tecs.map(t=>`<option value="${t.id}">${t.nombre}</option>`).join('')}</select></div>
+    <div class="form-group" style="display:none"><label class="form-label">Responsable de área</label><select class="form-control" id="p3-resp-area"><option value="">Sin asignar</option>${tecs.map(t=>`<option value="${t.id}">${t.nombre}</option>`).join('')}</select></div>
     <div class="form-group"><label class="form-label">Paso a paso (opcional)</label><textarea class="form-control" id="p3-pasos"></textarea></div>
     <button class="btn btn-success" onclick="agregarPM03()">📅 Agregar</button>
   </div>
@@ -23082,7 +23154,7 @@ function abrirEditarPM03Admin(id){
     +'<select id="epm3-tecnico" class="form-control" style="padding:10px">'
     +getTecnicos().map(function(u){return '<option value="'+u.id+'"'+(p.tecnicoId===u.id?' selected':'')+'>'+u.nombre+'</option>';}).join('')
     +'</select></div>'
-    +'<div style="margin-bottom:14px"><label style="font-size:.75rem;font-weight:700;color:#374151;text-transform:uppercase;display:block;margin-bottom:6px">Responsable de área</label>'
+    +'<div style="margin-bottom:14px;display:none"><label style="font-size:.75rem;font-weight:700;color:#374151;text-transform:uppercase;display:block;margin-bottom:6px">Responsable de área</label>'
     +'<select id="epm3-resp-area" class="form-control" style="padding:10px">'
     +'<option value="">-- Sin asignar --</option>'
     +getTecnicos().map(function(u){return '<option value="'+u.id+'"'+(p.responsableAreaId===u.id?' selected':'')+'>'+u.nombre+'</option>';}).join('')
