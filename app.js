@@ -2500,7 +2500,7 @@ function setFiltro(tipo,val,btn){filtrosConsulta[tipo]=val;const row=btn.closest
 // ================================================================
 // PM03
 // ================================================================
-function showPM03(){window._pm3FiltroTec='';window._pm3FiltroEstado='todas';window._pm3FiltroLinea='';_pm3FiltroSem=0;_pm3FiltroMes=0;_pm3AvisarFirmasPendientes();_pm3PedirMotivosPendientes();_pm3AvisarLineasHuerfanas();renderPM03();showScreen('screen-pm03');}
+function showPM03(){window._pm3FiltroTec='';window._pm3FiltroEstado='todas';window._pm3FiltroArea='';_pm3FiltroSem=0;_pm3FiltroMes=0;_pm3AvisarFirmasPendientes();_pm3PedirMotivosPendientes();_pm3AvisarLineasHuerfanas();renderPM03();showScreen('screen-pm03');}
 // Estado de filtros PM03
 var _pm3FiltroSem  = 0; // 0 = semana actual
 var _pm3FiltroMes  = 0;
@@ -2527,7 +2527,7 @@ function renderPM03(){
   var semsUsar = _pm3FiltroMes>0 ? getWeeksInMonth(año,_pm3FiltroMes) : [sw];
   if(!window._pm3FiltroEstado) window._pm3FiltroEstado='todas';
   if(!window._pm3FiltroTec)    window._pm3FiltroTec='';
-  if(!window._pm3FiltroLinea)  window._pm3FiltroLinea='';
+  if(!window._pm3FiltroArea)   window._pm3FiltroArea='';
 
   var todas = PM03_PLAN.filter(function(p){
     // Fix pedido por Jorge 2026-12-03: antes, con el chip "Sin asignar" activo,
@@ -2572,7 +2572,7 @@ function renderPM03(){
     if(window._pm3FiltroEstado==='cerrada' && p.estado!=='cerrada') return false;
     if(window._pm3FiltroEstado==='por_asignar' && !(p.estado==='abierta'&&(p.estadoFlujo==='por_asignar'||!p.tecnicoId||!p.semana))) return false;
     if(window._pm3FiltroTec && p.tecnicoId!==window._pm3FiltroTec) return false;
-    if(window._pm3FiltroLinea && p.linea!==window._pm3FiltroLinea) return false;
+    if(window._pm3FiltroArea && p.area!==window._pm3FiltroArea) return false;
     return true;
   });
 
@@ -2582,10 +2582,12 @@ function renderPM03(){
   var pct=totalSem>0?Math.round((ejec/totalSem)*100):0;
   var colBar=pct>=100?'#16a34a':pct>=50?'#d97706':'#2563eb';
 
-  // Opciones técnicos y líneas para filtros
+  // Opciones técnicos y áreas para filtros
   var tecOpts='<option value="">Todos los técnicos</option>'+getTecnicos().map(function(u){return '<option value="'+u.id+'"'+(window._pm3FiltroTec===u.id?' selected':'')+'>'+u.nombre.split(' ')[0]+'</option>';}).join('');
-  var lineas=[...new Set(PM03_PLAN.map(function(p){return p.linea;}))].sort();
-  var lineaOpts='<option value="">Todas las líneas</option>'+lineas.map(function(l){return '<option value="'+l+'"'+(window._pm3FiltroLinea===l?' selected':'')+'>'+l+'</option>';}).join('');
+  // Mismas 4 áreas y orden usados para agrupar la lista más abajo -- pedido
+  // por Jorge 2026-12-03: antes este filtro era por línea, ahora es por área.
+  var _pm3AreasFiltro=[{id:'proceso',label:'🧪 Proceso'},{id:'envasado',label:'📦 Envasado'},{id:'servicios',label:'⚙️ Servicios'},{id:'instalaciones',label:'🏗️ Instalaciones'}];
+  var areaOpts='<option value="">Todas las áreas</option>'+_pm3AreasFiltro.map(function(a){return '<option value="'+a.id+'"'+(window._pm3FiltroArea===a.id?' selected':'')+'>'+a.label+'</option>';}).join('');
 
   var html='<div style="background:#fff;padding:10px 16px;border-bottom:1px solid #f3f4f6;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px">'
     +'<div style="flex:1;min-width:80px"><label style="font-size:.7rem;font-weight:700;color:#6b7280;display:block;margin-bottom:3px">Semana</label>'
@@ -2620,7 +2622,7 @@ function renderPM03(){
     +'</div>'
     +'<div style="display:flex;gap:6px;padding:0 16px 8px;flex-wrap:wrap">'
     +'<select class="form-control" style="flex:1;padding:6px;font-size:.82rem" onchange="window._pm3FiltroTec=this.value;renderPM03()">'+tecOpts+'</select>'
-    +'<select class="form-control" style="flex:1;padding:6px;font-size:.82rem" onchange="window._pm3FiltroLinea=this.value;renderPM03()">'+lineaOpts+'</select>'
+    +'<select class="form-control" style="flex:1;padding:6px;font-size:.82rem" onchange="window._pm3FiltroArea=this.value;renderPM03()">'+areaOpts+'</select>'
     +'</div>';
 
   // Asignación múltiple (admin/super) -- pedido por Jorge 2026-12-03: permite
