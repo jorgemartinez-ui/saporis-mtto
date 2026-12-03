@@ -2608,9 +2608,44 @@ function renderPM03(){
     +'<div style="width:'+pct+'%;height:100%;background:'+colBar+';border-radius:6px;transition:width .4s"></div>'
     +'</div></div>';
 
-  html+='<div class="kpi-grid">'
-    +'<div class="kpi-card" style="border-top:3px solid var(--mo)"><div class="kpi-num" style="color:var(--mo)">'+todas.length+'</div><div class="kpi-label">Total</div></div>'
-    +'<div class="kpi-card" style="border-top:3px solid var(--vd)"><div class="kpi-num" style="color:var(--vd)">'+ejec+'</div><div class="kpi-label">Ejecutadas</div></div>'
+  // Desglose por área con odómetro -- pedido por Jorge 2026-12-03: Total/
+  // Ejecutadas apiladas a la izquierda (chicas) y a la derecha, 3 renglones
+  // con anillo de progreso por área (Fabricación / Envasado / Serv.+Instal.),
+  // cada uno con semáforo verde≥80%, amarillo 40-79%, rojo <40% (gris si esa
+  // área no tiene PM03 esta semana). Se calcula sobre `todas` (ya acotado a la
+  // semana/mes/año elegidos, igual que la barra de avance de arriba).
+  var _pm3AreaStats=function(matchFn){
+    var items=todas.filter(matchFn);
+    return {tot:items.length, ej:items.filter(function(p){return p.estado==='cerrada';}).length};
+  };
+  var _pm3AreaRingHTML=function(label,st){
+    var pctA = st.tot>0 ? Math.round(st.ej/st.tot*100) : 0;
+    var colorA = st.tot===0 ? '#d1d5db' : (pctA>=80?'#16a34a':pctA>=40?'#d97706':'#dc2626');
+    var circ=2*Math.PI*15.5;
+    var dashA=(circ*pctA/100).toFixed(1)+' '+circ.toFixed(1);
+    return '<div style="display:flex;align-items:center;gap:8px;background:#f9fafb;border-radius:10px;padding:6px 10px">'
+      +'<svg width="30" height="30" viewBox="0 0 36 36" style="flex-shrink:0">'
+      +'<circle cx="18" cy="18" r="15.5" fill="none" stroke="#e5e7eb" stroke-width="4"/>'
+      +'<circle cx="18" cy="18" r="15.5" fill="none" stroke="'+colorA+'" stroke-width="4" stroke-linecap="round" stroke-dasharray="'+dashA+'" transform="rotate(-90 18 18)"/>'
+      +'</svg>'
+      +'<div style="flex:1;font-size:12px;font-weight:800;color:#1a3c5e">'+label+'</div>'
+      +'<div style="font-size:11px;color:var(--txt3);font-weight:700;width:38px;text-align:right">'+st.ej+'/'+st.tot+'</div>'
+      +'<div style="font-size:11px;font-weight:800;width:34px;text-align:right;color:'+colorA+'">'+pctA+'%</div>'
+      +'</div>';
+  };
+  var _pm3StFab  = _pm3AreaStats(function(p){return p.area==='proceso';});
+  var _pm3StEnv  = _pm3AreaStats(function(p){return p.area==='envasado';});
+  var _pm3StServ = _pm3AreaStats(function(p){return p.area==='servicios'||p.area==='instalaciones';});
+  html+='<div style="display:flex;gap:10px;padding:0 16px 10px">'
+    +'<div style="display:flex;flex-direction:column;gap:8px;width:92px;flex-shrink:0">'
+    +'<div class="kpi-card" style="border-top:3px solid var(--mo);padding:10px 6px"><div class="kpi-num" style="color:var(--mo);font-size:22px">'+todas.length+'</div><div class="kpi-label">Total</div></div>'
+    +'<div class="kpi-card" style="border-top:3px solid var(--vd);padding:10px 6px"><div class="kpi-num" style="color:var(--vd);font-size:22px">'+ejec+'</div><div class="kpi-label">Ejecutadas</div></div>'
+    +'</div>'
+    +'<div style="flex:1;display:flex;flex-direction:column;gap:6px;justify-content:center">'
+    +_pm3AreaRingHTML('Fabricación',_pm3StFab)
+    +_pm3AreaRingHTML('Envasado',_pm3StEnv)
+    +_pm3AreaRingHTML('Serv. + Instal.',_pm3StServ)
+    +'</div>'
     +'</div>';
 
   // Filtros de estado, técnico y línea
