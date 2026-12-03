@@ -25826,7 +25826,9 @@ function _renderPM02Asignar(){
     +'<button onclick="showPM02EnEspera()" style="padding:6px 12px;background:#374151;color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer">⏸️ En Espera Prio C</button>'
     +'</div>'
     +'</div>'
+    +'<div id="pm02-ritmo"></div>'
     +'<div id="pm02-resumen-asignar"></div>';
+  renderRitmoPM02();
   renderResumenPM02Asignar();
 
   // Panel carga técnicos
@@ -33616,11 +33618,23 @@ function renderDashboardPMs(){
   html+='</div></div>';
 
   // ── Gráfica por técnico (líneas SVG) ─────────────────────────
+  // Filtro de técnico -- pedido por Jorge 2026-12-03: poder ver un solo
+  // técnico a la vez (la gráfica se reescala a ese técnico para apreciar
+  // mejor su tendencia, en vez de quedar aplastada bajo el máximo del equipo).
+  if(!window._kpiTrendTec) window._kpiTrendTec='';
   html+='<div style="font-size:12px;font-weight:700;color:#374151;margin:16px 0 8px">Tendencia por técnico</div>';
+  html+='<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">'
+    +'<label style="font-size:11px;font-weight:700;color:#6b7280">Mostrar:</label>'
+    +'<select class="form-control" style="flex:0 0 auto;width:auto;padding:6px 10px;font-size:12px" onchange="window._kpiTrendTec=this.value;renderDashboardPMs()">'
+    +'<option value=""'+(window._kpiTrendTec===''?' selected':'')+'>Todos los técnicos</option>'
+    +allTechs.map(function(n){return '<option value="'+n+'"'+(window._kpiTrendTec===n?' selected':'')+'>'+n+'</option>';}).join('')
+    +'</select></div>';
+
+  var techsToShow = window._kpiTrendTec ? [window._kpiTrendTec] : allTechs;
   var svgW=Math.max(weeks.length*32,320), svgH=160, padL=24, padB=20, padT=8, padR=8;
   var chartW=svgW-padL-padR, chartH=svgH-padB-padT;
   var maxLine=0;
-  allTechs.forEach(function(n){weeks.forEach(function(w){var v=techMap[n]&&techMap[n][w.key]||0;if(v>maxLine)maxLine=v;});});
+  techsToShow.forEach(function(n){weeks.forEach(function(w){var v=techMap[n]&&techMap[n][w.key]||0;if(v>maxLine)maxLine=v;});});
   maxLine=maxLine||1;
 
   html+='<div style="overflow-x:auto;padding-bottom:4px"><svg width="'+svgW+'" height="'+svgH+'" style="display:block">';
@@ -33630,8 +33644,9 @@ function renderDashboardPMs(){
     html+='<line x1="'+padL+'" y1="'+y+'" x2="'+(padL+chartW)+'" y2="'+y+'" stroke="#f3f4f6" stroke-width="1"/>';
     html+='<text x="'+(padL-3)+'" y="'+(y+3)+'" font-size="8" fill="#9ca3af" text-anchor="end">'+Math.round(f*maxLine)+'</text>';
   });
-  // Lines per tech
-  allTechs.forEach(function(name,ti){
+  // Lines per tech (solo los que están en techsToShow, con su color original)
+  techsToShow.forEach(function(name){
+    var ti=allTechs.indexOf(name);
     var pts=weeks.map(function(w,i){
       var v=techMap[name]&&techMap[name][w.key]||0;
       var x=padL+(i/(weeks.length-1||1))*chartW;
@@ -33644,7 +33659,8 @@ function renderDashboardPMs(){
 
   // ── Leyenda ──────────────────────────────────────────────────
   html+='<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">';
-  allTechs.forEach(function(name,i){
+  techsToShow.forEach(function(name){
+    var i=allTechs.indexOf(name);
     html+='<div style="display:flex;align-items:center;gap:4px;font-size:11px;color:#374151">'
       +'<div style="width:16px;height:3px;background:'+techColors[i]+';border-radius:2px"></div>'+name+'</div>';
   });
@@ -33911,6 +33927,100 @@ function _renderPM02PorValidar(){
 // ================================================================
 // RESUMEN PM02 POR ASIGNAR
 // ================================================================
+// Ritmo PM02: levantadas (otras áreas) vs cerradas por técnicos, por semana --
+// pedido por Jorge 2026-12-03, para saber de un vistazo al entrar a "PM02 por
+// Asignar" si se está cerrando al parejo de lo que se levanta o si se va
+// acumulando atraso. Últimas 8 semanas + una barra de "Promedio" general desde
+// la primera PM02 levantada por otras áreas, como referencia histórica.
+function renderRitmoPM02(){
+  var cont=document.getElementById('pm02-ritmo');
+  if(!cont) return;
+  var rolesValidos=['operador','lider','inspector_calidad','lider_calidad','administrativo','supply'];
+  var base=ORDENES.filter(function(o){
+    if(o.tipo!=='PM02') return false;
+    if(o.estado==='conciliar') return false;
+    if(o.estado==='en_espera') return false;
+    var r=o.rolLevantador||'';
+    return rolesValidos.indexOf(r)>=0||o.pendienteAsignacion===true;
+  });
+  if(!base.length){ cont.innerHTML=''; return; }
+
+  function wk(ts){
+    var d=new Date(ts);
+    return {sem:getWeekNumber(d), key:d.getFullYear()+'-'+String(getWeekNumber(d)).padStart(2,'0')};
+  }
+
+  // Levantadas por semana (fecha de alta de la PM02)
+  var levMap={};
+  base.forEach(function(o){
+    if(!o.ts) return;
+    var w=wk(o.ts);
+    levMap[w.key]=(levMap[w.key]||0)+1;
+  });
+  // Cerradas por semana (si se manda a pre-cierre ya cuenta, como pidió Jorge)
+  var cerMap={};
+  base.forEach(function(o){
+    if(o.estado!=='cerrada'&&o.estado!=='pre_cierre') return;
+    var ts=o.cerradaTs||o.preCierreTs||o.ts;
+    if(!ts) return;
+    var w=wk(ts);
+    cerMap[w.key]=(cerMap[w.key]||0)+1;
+  });
+
+  var hoy=new Date();
+  var weeksWin=[];
+  for(var i=7;i>=0;i--){
+    weeksWin.push(wk(hoy.getTime()-i*7*86400000));
+  }
+
+  // Promedio general desde la primera PM02 levantada por otras áreas
+  var primerTs=Math.min.apply(null, base.map(function(o){return o.ts||Infinity;}).filter(function(t){return t!==Infinity;}));
+  var semanasTotales=Math.max(1, Math.round((hoy.getTime()-primerTs)/(7*86400000))+1);
+  var totCerAll=base.filter(function(o){return o.estado==='cerrada'||o.estado==='pre_cierre';}).length;
+  var promLev=base.length/semanasTotales;
+  var promCer=totCerAll/semanasTotales;
+
+  var barras=weeksWin.map(function(w){
+    return {label:'S'+w.sem, lev:levMap[w.key]||0, cer:cerMap[w.key]||0, esProm:false};
+  });
+  barras.push({label:'Prom.', lev:promLev, cer:promCer, esProm:true});
+
+  var maxV=Math.max.apply(null, barras.map(function(b){return Math.max(b.lev,b.cer);}))||1;
+
+  var barsHtml=barras.map(function(b){
+    var hL=Math.round((b.lev/maxV)*90), hC=Math.round((b.cer/maxV)*90);
+    var levTxt=b.esProm?b.lev.toFixed(1):b.lev;
+    var cerTxt=b.esProm?b.cer.toFixed(1):b.cer;
+    return '<div style="display:flex;flex-direction:column;align-items:center;flex:1'+(b.esProm?';border-left:1px dashed #d1d5db;padding-left:6px;margin-left:2px':'')+'">'
+      +'<div style="display:flex;align-items:flex-end;gap:3px;height:90px">'
+      +'<div style="width:12px;background:#7c3aed;border-radius:3px 3px 0 0;height:'+Math.max(hL,1)+'px" title="Levantadas: '+levTxt+'"></div>'
+      +'<div style="width:12px;background:#16a34a;border-radius:3px 3px 0 0;height:'+Math.max(hC,1)+'px" title="Cerradas: '+cerTxt+'"></div>'
+      +'</div>'
+      +'<div style="font-size:9px;color:'+(b.esProm?'#7c3aed':'#9ca3af')+';font-weight:'+(b.esProm?'800':'400')+';margin-top:4px;white-space:nowrap">'+b.label+'</div>'
+      +'</div>';
+  }).join('');
+
+  // Diagnóstico: últimas 8 semanas, levantadas vs cerradas
+  var sum8Lev=weeksWin.reduce(function(a,w){return a+(levMap[w.key]||0);},0);
+  var sum8Cer=weeksWin.reduce(function(a,w){return a+(cerMap[w.key]||0);},0);
+  var diffRitmo=sum8Lev-sum8Cer;
+  var msg,msgBg,msgCol;
+  if(diffRitmo>2){ msg='📈 Se está levantando más de lo que se cierra — '+diffRitmo+' de diferencia en las últimas 8 semanas. Conviene avanzar más rápido.'; msgBg='#fef3c7'; msgCol='#92400e'; }
+  else if(diffRitmo<-2){ msg='📉 Se está cerrando más de lo que se levanta — se va reduciendo el pendiente ('+Math.abs(diffRitmo)+' de diferencia).'; msgBg='#dcfce7'; msgCol='#166534'; }
+  else { msg='✅ El cierre va al parejo de lo que se levanta (diferencia de '+diffRitmo+' en 8 semanas).'; msgBg='#e0f2fe'; msgCol='#075985'; }
+
+  cont.innerHTML='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:14px;margin-bottom:12px">'
+    +'<div style="font-size:13px;font-weight:800;color:#1a3c5e;margin-bottom:2px">⚖️ Ritmo PM02 — Levantadas vs Cerradas</div>'
+    +'<div style="font-size:11px;color:#6b7280;margin-bottom:10px">Últimas 8 semanas + promedio general desde '+fmtDate(primerTs)+' · Cerradas incluye enviadas a pre-cierre</div>'
+    +'<div style="display:flex;gap:4px;margin-bottom:8px;overflow-x:auto">'+barsHtml+'</div>'
+    +'<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#374151;margin-bottom:10px">'
+    +'<div style="display:flex;align-items:center;gap:4px"><div style="width:12px;height:12px;background:#7c3aed;border-radius:3px"></div>Levantadas (otras áreas)</div>'
+    +'<div style="display:flex;align-items:center;gap:4px"><div style="width:12px;height:12px;background:#16a34a;border-radius:3px"></div>Cerradas por técnicos</div>'
+    +'</div>'
+    +'<div style="background:'+msgBg+';border-radius:8px;padding:8px 10px;font-size:11px;font-weight:700;color:'+msgCol+'">'+msg+'</div>'
+    +'</div>';
+}
+
 function renderResumenPM02Asignar(){
   var cont=document.getElementById('pm02-resumen-asignar');
   if(!cont) return;
