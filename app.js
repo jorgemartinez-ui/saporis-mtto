@@ -41845,6 +41845,7 @@ function _calVerActividadesCerradas(key){
 // técnicos; admin/super pueden agregar, editar y eliminar (soft-delete).
 var _rmaqRows=null;
 var _rmaqFiltro={area:'',maq:'',q:''};
+var _rmaqAbiertas={};
 var _rmaqCrit={'Crítica':{c:'#dc2626',bg:'#fee2e2',i:'🔴'},'Consumible':{c:'#b45309',bg:'#fef3c7',i:'🟡'},'Opcional':{c:'#16a34a',bg:'#dcfce7',i:'🟢'}};
 function _rmaqEsc(s){return String(s===null||s===undefined?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function _rmaqNorm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');}
@@ -41887,13 +41888,13 @@ function _rmaqRender(){
   if(_rmaqFiltro.maq&&maqs.indexOf(_rmaqFiltro.maq)<0)_rmaqFiltro.maq='';
   var sel='padding:9px;font-size:.85rem;border:1.5px solid #e5e7eb;border-radius:8px;font-family:Nunito,sans-serif;background:#fff;min-width:0';
   var html='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">'
-    +'<select id="rmaq-f-area" style="'+sel+'" onchange="_rmaqFiltro.area=this.value;_rmaqFiltro.maq=\'\';_rmaqRender()"><option value="">Todas las áreas</option>'
+    +'<select id="rmaq-f-area" style="'+sel+'" onchange="_rmaqFiltro.area=this.value;_rmaqFiltro.maq=\'\';_rmaqAbiertas={};_rmaqRender()"><option value="">Todas las áreas</option>'
     +areas.map(function(a){return '<option value="'+_rmaqEsc(a)+'"'+(a===_rmaqFiltro.area?' selected':'')+'>'+_rmaqEsc(_rmaqAreaLabel(a))+'</option>';}).join('')+'</select>'
-    +'<select id="rmaq-f-maq" style="'+sel+'" onchange="_rmaqFiltro.maq=this.value;_rmaqRender()"><option value="">Todas las máquinas</option>'
+    +'<select id="rmaq-f-maq" style="'+sel+'" onchange="_rmaqFiltro.maq=this.value;_rmaqAbiertas={};_rmaqRender()"><option value="">Todas las máquinas</option>'
     +maqs.map(function(m){return '<option value="'+_rmaqEsc(m)+'"'+(m===_rmaqFiltro.maq?' selected':'')+'>'+_rmaqEsc(m)+'</option>';}).join('')+'</select>'
     +'</div>'
     +'<div style="display:flex;gap:8px;margin-bottom:12px">'
-    +'<input type="text" id="rmaq-f-q" class="form-control" placeholder="🔍 Buscar número de parte o descripción..." value="'+_rmaqEsc(_rmaqFiltro.q)+'" oninput="_rmaqFiltro.q=this.value;_rmaqRenderLista()" style="flex:1;padding:9px;font-size:.85rem">'
+    +'<input type="text" id="rmaq-f-q" class="form-control" placeholder="🔍 Buscar número de parte o descripción..." value="'+_rmaqEsc(_rmaqFiltro.q)+'" oninput="_rmaqFiltro.q=this.value;_rmaqAbiertas={};_rmaqRenderLista()" style="flex:1;padding:9px;font-size:.85rem">'
     +'<button onclick="_rmaqExportarExcel()" style="padding:9px 12px;background:#16a34a;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.82rem;cursor:pointer;white-space:nowrap">📥 Excel</button>'
     +(_rmaqEsAdmin()?'<button onclick="_rmaqAbrirForm(null)" style="padding:9px 12px;background:#5D4037;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.82rem;cursor:pointer;white-space:nowrap">➕ Nueva</button>':'')
     +'</div>'
@@ -41912,9 +41913,18 @@ function _rmaqRenderLista(){
   rows.forEach(function(r){var k=_rmaqMaqKey(r);if(!grupos[k]){grupos[k]=[];orden.push(k);}grupos[k].push(r);});
   var esAdm=_rmaqEsAdmin();
   var html='<div style="font-size:.8rem;color:#6b7280;margin-bottom:10px">'+rows.length+' refacción(es) · '+orden.length+' máquina(s) · 🔴 '+nCrit+' crítica(s)</div>';
-  orden.forEach(function(k){
+  var autoAbrir=!!(_rmaqFiltro.q||_rmaqFiltro.maq);
+  orden.forEach(function(k,gi){
     var g=grupos[k];
-    html+='<div style="margin:14px 0 8px;padding:8px 12px;background:#EFEBE9;border-radius:8px;font-family:Nunito,sans-serif;font-weight:800;color:#5D4037">⚙️ '+_rmaqEsc(k)+' <span style="font-weight:600;font-size:.78rem;color:#8d6e63">· '+_rmaqEsc(_rmaqAreaLabel(g[0].area_id))+' · '+g.length+'</span></div>';
+    var abierta=(k in _rmaqAbiertas)?_rmaqAbiertas[k]:autoAbrir;
+    var gc=g.filter(function(r){return r.criticidad==='Crítica';}).length;
+    html+='<div class="rmaq-grupo" data-maq="'+_rmaqEsc(k)+'" onclick="_rmaqToggle('+gi+')" style="margin:0 0 8px;padding:12px 14px;background:#EFEBE9;border-radius:10px;font-family:Nunito,sans-serif;cursor:pointer;display:flex;align-items:center;gap:10px;user-select:none">'
+      +'<span style="font-size:14px;color:#5D4037;width:14px;flex-shrink:0">'+(abierta?'▼':'▶')+'</span>'
+      +'<div style="flex:1;min-width:0"><div style="font-weight:800;color:#5D4037;font-size:14.5px">'+_rmaqEsc(k)+'</div>'
+      +'<div style="font-weight:600;font-size:.76rem;color:#8d6e63;margin-top:2px">'+_rmaqEsc(_rmaqAreaLabel(g[0].area_id))+' · '+g.length+' refacción(es)'+(gc?' · 🔴 '+gc+' crítica(s)':'')+'</div></div>'
+      +'</div>';
+    if(!abierta)return;
+    html+='<div style="margin:0 0 14px 6px">';
     g.forEach(function(r){
       var c=_rmaqCrit[r.criticidad]||{c:'#6b7280',bg:'#f3f4f6',i:'⚪'};
       html+='<div class="card" style="border-left:4px solid '+c.c+';margin-bottom:8px;padding:12px">'
@@ -41935,8 +41945,18 @@ function _rmaqRenderLista(){
           +'</div>':'')
         +'</div>';
     });
+    html+='</div>';
   });
+  window._rmaqOrdenGrupos=orden;
   box.innerHTML=html;
+}
+function _rmaqToggle(i){
+  var k=(window._rmaqOrdenGrupos||[])[i];
+  if(k===undefined)return;
+  var autoAbrir=!!(_rmaqFiltro.q||_rmaqFiltro.maq);
+  var actual=(k in _rmaqAbiertas)?_rmaqAbiertas[k]:autoAbrir;
+  _rmaqAbiertas[k]=!actual;
+  _rmaqRenderLista();
 }
 function _rmaqExportarExcel(){
   var rows=_rmaqFiltradas();
@@ -42029,6 +42049,7 @@ function _rmaqGuardar(){
       showAlert('No se pudo guardar. Revisa tu conexión e intenta de nuevo.','error');return;
     }
     var nuevo=Array.isArray(res)?res[0]:reg;
+    _rmaqAbiertas[_rmaqMaqKey(nuevo)]=true;
     _rmaqRows=(_rmaqRows||[]).filter(function(x){return x.id!==nuevo.id;});
     _rmaqRows.push(nuevo);
     _rmaqRows.sort(function(a,b){return (a.area_id+a.linea+a.maquina+(a.num_parte||'')).localeCompare(b.area_id+b.linea+b.maquina+(b.num_parte||''));});
