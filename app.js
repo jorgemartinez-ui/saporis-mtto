@@ -5806,8 +5806,17 @@ function _fechaOTCardHTML(o){
       horaLinea='🕐 '+shoTurnoDe(horaTs)+' '+hora;
     }
   }
+  // Fix 2026-12-04 pedido por Jorge: cuando la fecha de calendario y la fecha por
+  // corte de turno NO coinciden (turno C, 00:00-06:29, que por calendario ya es el
+  // día siguiente pero por turno sigue siendo el día anterior) se muestran ambas,
+  // para no confundir a quien ve la tarjeta pensando que el corte "se equivocó" de
+  // día. Cuando coinciden (el caso normal) se deja una sola línea, como antes.
+  var fechaCal=fmtDate(o.ts), fechaOp=fmtDateOperativo(o.ts);
+  var fechaHTML = fechaCal===fechaOp
+    ? '<span>📅 '+fechaOp+'</span>'
+    : '<span style="font-size:.72em;color:#6b7280">📅 Calendario: '+fechaCal+'</span><span>✂️ Corte: '+fechaOp+'</span>';
   return '<span style="display:inline-flex;flex-direction:column;align-items:flex-end;line-height:1.3">'
-    +'<span>📅 '+fmtDateOperativo(o.ts)+'</span>'
+    +fechaHTML
     +(horaLinea?'<span>'+horaLinea+'</span>':'')
     +'</span>';
 }
@@ -5993,8 +6002,12 @@ function renderResumenConsulta(){
 function descargarOTExcel(){
   var ots=[...ORDENES].sort(function(a,b){return b.ts-a.ts;});
   if(!ots.length){showAlert('Sin ordenes','error');return;}
-  var hdrs=['ID','Tipo','Estado','Color OT','Área','Línea','Componente','Prioridad','Tipo Anormalidad','Detalle','Levantado Por','Técnico','Fecha','Semana','Año','Hora Inicio','Hora Fin','Horas Invertidas','Cerrada Por','Fecha Cierre','Refacciones','Observaciones Cierre','Causa Raíz'];
-  var rows=ots.map(function(o){return[o.id,o.tipo,o.estado,o.colorOT||'',o.area||'',o.linea||'',o.componente||'',o.prioridad||'',o.tipoAnormalidad||'',o.detalle||'',o.levantadoPor||'',o.tecnicoNombre||'',fmtDateOperativo(o.ts),o.semana||'',o.año||'',o.horaInicioTrabajo||'',o.horaFinTrabajo||'',o.horasCierre||0,o.cerradaPor||'',o.cerradaTs?fmtDateOperativo(o.cerradaTs):'',o.refaccionesUsadas||'',o.observacionesCierre||'',o.causaRaiz||''];});
+  // Fix 2026-12-04 pedido por Jorge: la fecha de calendario y la fecha por corte de
+  // turno (ver fmtDateOperativo) ya no se reemplazan una a la otra -- se exportan
+  // ambas, en columnas separadas, tanto para la fecha de levantamiento como para la
+  // de cierre, así en Excel también se ve claro cuándo difieren (turno C).
+  var hdrs=['ID','Tipo','Estado','Color OT','Área','Línea','Componente','Prioridad','Tipo Anormalidad','Detalle','Levantado Por','Técnico','Fecha Calendario','Fecha Corte','Semana','Año','Hora Inicio','Hora Fin','Horas Invertidas','Cerrada Por','Fecha Cierre Calendario','Fecha Cierre Corte','Refacciones','Observaciones Cierre','Causa Raíz'];
+  var rows=ots.map(function(o){return[o.id,o.tipo,o.estado,o.colorOT||'',o.area||'',o.linea||'',o.componente||'',o.prioridad||'',o.tipoAnormalidad||'',o.detalle||'',o.levantadoPor||'',o.tecnicoNombre||'',fmtDate(o.ts),fmtDateOperativo(o.ts),o.semana||'',o.año||'',o.horaInicioTrabajo||'',o.horaFinTrabajo||'',o.horasCierre||0,o.cerradaPor||'',o.cerradaTs?fmtDate(o.cerradaTs):'',o.cerradaTs?fmtDateOperativo(o.cerradaTs):'',o.refaccionesUsadas||'',o.observacionesCierre||'',o.causaRaiz||''];});
   generarExcelXML(hdrs, rows, 'Saporis_OT_'+new Date().toISOString().slice(0,10)+'.xls', 'Órdenes de Trabajo');
   showAlert('Descargadas '+ots.length+' ordenes en Excel');
 }
