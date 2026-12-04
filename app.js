@@ -404,6 +404,14 @@ function genID(tipo){const d=new Date();const s=String(d.getFullYear()).slice(2)
   }
   return tipo+'-'+s+'-'+(Math.floor(Math.random()*9000)+1000);}
 function fmtDate(ts){if(!ts)return'—';return new Date(ts).toLocaleDateString('es-MX',{day:'2-digit',month:'short',year:'numeric'});}
+// Fecha "operativa": igual que fmtDate pero usando el corte de turno 6:30am-6:30am
+// (ver fechaLocal) en vez de la fecha literal de calendario -- pedido por Jorge
+// 2026-12-04 para que, al consultar por Día o exportar a Excel, la fecha impresa
+// coincida con el día de turno al que en verdad pertenece la orden (una orden
+// levantada a las 05:27am sigue siendo del turno C de la noche anterior, aunque
+// el reloj ya haya cruzado a la madrugada del día siguiente). No cambia el folio
+// ni la fecha real guardada de la orden -- solo lo que se IMPRIME en pantalla/Excel.
+function fmtDateOperativo(ts){if(!ts)return'—';var f=fechaLocal(ts);return new Date(f+'T12:00:00').toLocaleDateString('es-MX',{day:'2-digit',month:'short',year:'numeric'});}
 function fmtTime(ts){if(!ts)return'—';return new Date(ts).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'});}
 function fmtDateTime(ts){if(!ts)return'—';return fmtDate(ts)+' '+fmtTime(ts);}
 function fmtDateTimeNow(){return fmtDateTime(Date.now());}
@@ -2752,10 +2760,27 @@ function asignarMultiplesPM03(){
     if(p){p.tecnicoId=tecId;p.tecnicoNombre=tecNom;afectadas.push(p);}
   });
   saveDB('pm03_plan',PM03_PLAN);
-  afectadas.forEach(savePM03Supa);
-  showAlert('Asignadas '+afectadas.length+' PM03 a '+tecNom);
-  window._pm3MultiMode=false; window._pm3MultiSel={};
-  renderPM03();
+  // Fix 2026-12-04: igual que en _pm3GuardarFirmasOverride — antes de reguardar cada
+  // PM03 afectada (savePM03Supa), si este dispositivo todavía no confirmó en esta
+  // sesión las firmas/fotos reales de esa PM03 puntual, se traen primero. savePM03Supa
+  // ya protege contra borrar una firma por no tenerla cargada, pero trayéndola antes
+  // el guardado queda con el dato más fresco posible desde el primer intento.
+  var pendientes=afectadas.length;
+  function _terminar(){
+    showAlert('Asignadas '+afectadas.length+' PM03 a '+tecNom);
+    window._pm3MultiMode=false; window._pm3MultiSel={};
+    renderPM03();
+  }
+  if(!pendientes){ _terminar(); return; }
+  afectadas.forEach(function(p){
+    function _guardarEsta(){
+      savePM03Supa(p);
+      pendientes--;
+      if(pendientes<=0) _terminar();
+    }
+    if(_pm3ImgsFetched[p.id]){ _guardarEsta(); }
+    else{ _pm3FetchFirmasPM03(p.id,function(){ _guardarEsta(); }); }
+  });
 }
 var _pm3ImgsFetched={};
 function showDetallePM03(id){
@@ -5782,7 +5807,7 @@ function _fechaOTCardHTML(o){
     }
   }
   return '<span style="display:inline-flex;flex-direction:column;align-items:flex-end;line-height:1.3">'
-    +'<span>📅 '+fmtDate(o.ts)+'</span>'
+    +'<span>📅 '+fmtDateOperativo(o.ts)+'</span>'
     +(horaLinea?'<span>'+horaLinea+'</span>':'')
     +'</span>';
 }
@@ -5969,7 +5994,7 @@ function descargarOTExcel(){
   var ots=[...ORDENES].sort(function(a,b){return b.ts-a.ts;});
   if(!ots.length){showAlert('Sin ordenes','error');return;}
   var hdrs=['ID','Tipo','Estado','Color OT','Área','Línea','Componente','Prioridad','Tipo Anormalidad','Detalle','Levantado Por','Técnico','Fecha','Semana','Año','Hora Inicio','Hora Fin','Horas Invertidas','Cerrada Por','Fecha Cierre','Refacciones','Observaciones Cierre','Causa Raíz'];
-  var rows=ots.map(function(o){return[o.id,o.tipo,o.estado,o.colorOT||'',o.area||'',o.linea||'',o.componente||'',o.prioridad||'',o.tipoAnormalidad||'',o.detalle||'',o.levantadoPor||'',o.tecnicoNombre||'',fmtDate(o.ts),o.semana||'',o.año||'',o.horaInicioTrabajo||'',o.horaFinTrabajo||'',o.horasCierre||0,o.cerradaPor||'',o.cerradaTs?fmtDate(o.cerradaTs):'',o.refaccionesUsadas||'',o.observacionesCierre||'',o.causaRaiz||''];});
+  var rows=ots.map(function(o){return[o.id,o.tipo,o.estado,o.colorOT||'',o.area||'',o.linea||'',o.componente||'',o.prioridad||'',o.tipoAnormalidad||'',o.detalle||'',o.levantadoPor||'',o.tecnicoNombre||'',fmtDateOperativo(o.ts),o.semana||'',o.año||'',o.horaInicioTrabajo||'',o.horaFinTrabajo||'',o.horasCierre||0,o.cerradaPor||'',o.cerradaTs?fmtDateOperativo(o.cerradaTs):'',o.refaccionesUsadas||'',o.observacionesCierre||'',o.causaRaiz||''];});
   generarExcelXML(hdrs, rows, 'Saporis_OT_'+new Date().toISOString().slice(0,10)+'.xls', 'Órdenes de Trabajo');
   showAlert('Descargadas '+ots.length+' ordenes en Excel');
 }
@@ -16263,10 +16288,20 @@ function savePM03Supa(p){supaUpsert('pm03_plan',{id:p.id,linea:p.linea,component
   motivo_recorrido:p.motivoRecorrido||undefined,
   protocolo_snapshot:p.protocoloSnapshot?JSON.stringify(p.protocoloSnapshot):undefined,
   firmas_requeridas_override:p.firmasRequeridasOverride&&p.firmasRequeridasOverride.length?JSON.stringify(p.firmasRequeridasOverride):undefined,
-  // fotos/firma_img_* ya no se sincronizan en bloque (viajan bajo demanda al abrir
-  // el detalle) — si en este dispositivo nunca se cargaron (p.campo===undefined),
-  // se omiten del payload para NO borrar en Supabase lo que otro dispositivo sí guardó.
-  fotos:p.fotos!==undefined?(p.fotos&&p.fotos.length?JSON.stringify(p.fotos):null):undefined,firma_img_operador:p.firmaImgOperador!==undefined?(p.firmaImgOperador||null):undefined,firma_nombre_operador:p.firmaNombreOperador||null,firma_ts_operador:p.firmaTsOperador||null,firma_img_lider:p.firmaImgLider!==undefined?(p.firmaImgLider||null):undefined,firma_nombre_lider:p.firmaNombreLider||null,firma_ts_lider:p.firmaTsLider||null,firma_img_calidad:p.firmaImgCalidad!==undefined?(p.firmaImgCalidad||null):undefined,firma_nombre_calidad:p.firmaNombreCalidad||null,firma_ts_calidad:p.firmaTsCalidad||null,firma_img_admin:p.firmaImgAdmin!==undefined?(p.firmaImgAdmin||null):undefined,firma_nombre_admin:p.firmaNombreAdmin||null,firma_ts_admin:p.firmaTsAdmin||null}).then(function(data){
+  // Fix pedido por Jorge 2026-12-04: fotos/firma_img_* ya no se sincronizan en
+  // bloque (viajan bajo demanda al abrir el detalle completo, ver
+  // _pm3FetchFirmasPM03). Antes se omitían del payload solo si p.campo===undefined,
+  // pero en este dispositivo ese valor puede venir en null (no undefined) sin que
+  // eso signifique "confirmado sin firma" -- por ejemplo, la primera vez que esta
+  // PM03 se carga en este navegador en esta sesión, o tras recargar la página
+  // (_pm3ImgsFetched se reinicia vacío al recargar). Guardar en ese momento desde
+  // CUALQUIER pantalla (editar firmas requeridas, asignar varias, etc.) mandaba
+  // "sin firma" y borraba en Supabase una firma real que ya existía. Ahora solo se
+  // manda este campo si _pm3FetchFirmasPM03 ya confirmó, en ESTA sesión, el valor
+  // real de esta PM03 puntual (_pm3ImgsFetched[p.id]===true) -- si no, se omite
+  // por completo y Supabase conserva lo que ya tenía, sin importar qué otra cosa
+  // se esté guardando de esta PM03.
+  fotos:_pm3ImgsFetched[p.id]?(p.fotos&&p.fotos.length?JSON.stringify(p.fotos):null):undefined,firma_img_operador:_pm3ImgsFetched[p.id]?(p.firmaImgOperador||null):undefined,firma_nombre_operador:p.firmaNombreOperador||null,firma_ts_operador:p.firmaTsOperador||null,firma_img_lider:_pm3ImgsFetched[p.id]?(p.firmaImgLider||null):undefined,firma_nombre_lider:p.firmaNombreLider||null,firma_ts_lider:p.firmaTsLider||null,firma_img_calidad:_pm3ImgsFetched[p.id]?(p.firmaImgCalidad||null):undefined,firma_nombre_calidad:p.firmaNombreCalidad||null,firma_ts_calidad:p.firmaTsCalidad||null,firma_img_admin:_pm3ImgsFetched[p.id]?(p.firmaImgAdmin||null):undefined,firma_nombre_admin:p.firmaNombreAdmin||null,firma_ts_admin:p.firmaTsAdmin||null}).then(function(data){
   if(data===null){
     // supaUpsert nunca rechaza; en falla resuelve null — así detectamos el error real.
     showErrorConexion('savePM03Supa ['+p.id+']');
@@ -24538,13 +24573,25 @@ function _pm3GuardarFirmasOverride(pmId){
   if(!p) return;
   var seleccion=PROTO_FIRMA_ORDEN.filter(function(k){return document.getElementById('fov-'+k)?.checked;});
   if(!seleccion.length){showAlert('Selecciona al menos una firma','error');return;}
-  p.firmasRequeridasOverride=seleccion;
-  p._editadoTs=Date.now();
-  saveDB('pm03_plan',PM03_PLAN);
-  savePM03Supa(p);
-  document.getElementById('modal-firmas-override')?.remove();
-  showAlert('✅ Firmas requeridas guardadas para esta PM03');
-  if(typeof window._protoSemSig!=='undefined') showProtocolosProximaSemana();
+  // Fix 2026-12-04: esta pantalla (editar firmas requeridas) puede guardar sin que
+  // este dispositivo haya abierto nunca el detalle completo de esta PM03, es decir
+  // sin _pm3ImgsFetched[p.id] confirmado — y savePM03Supa ahora, correctamente, omite
+  // fotos/firma_img_* en ese caso (ver comentario ahí) para no arriesgar borrar una
+  // firma real. Pero eso significa que si ADEMÁS hay que tocar esos campos aquí (no
+  // es el caso hoy, solo se toca firmasRequeridasOverride), o simplemente para que el
+  // guardado quede con el dato más fresco posible, primero se trae el estado real de
+  // firmas/fotos de esta PM03 puntual antes de guardar.
+  function _continuarGuardado(){
+    p.firmasRequeridasOverride=seleccion;
+    p._editadoTs=Date.now();
+    saveDB('pm03_plan',PM03_PLAN);
+    savePM03Supa(p);
+    document.getElementById('modal-firmas-override')?.remove();
+    showAlert('✅ Firmas requeridas guardadas para esta PM03');
+    if(typeof window._protoSemSig!=='undefined') showProtocolosProximaSemana();
+  }
+  if(_pm3ImgsFetched[p.id]){ _continuarGuardado(); }
+  else{ _pm3FetchFirmasPM03(p.id,function(){ _continuarGuardado(); }); }
 }
 
 // Fila de una actividad del editor de protocolo — función global (además de usarse al
