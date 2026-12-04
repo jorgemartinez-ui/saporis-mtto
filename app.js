@@ -41837,3 +41837,218 @@ function _calVerActividadesCerradas(key){
   document.body.appendChild(modal);
 }
 // ── FIN CALENDARIO COMPLETO ───────────────────────────────────────
+
+// ── REFACCIONES POR MÁQUINA (2026-12-04) ──────────────────────────
+// Lista de refacciones recomendadas por máquina (manual + recomendación
+// propia). Tabla aislada `refacciones_maquina`; no toca el inventario de
+// Almacén (`refacciones`), cierres ni ningún sync global. Solo lectura para
+// técnicos; admin/super pueden agregar, editar y eliminar (soft-delete).
+var _rmaqRows=null;
+var _rmaqFiltro={area:'',maq:'',q:''};
+var _rmaqCrit={'Crítica':{c:'#dc2626',bg:'#fee2e2',i:'🔴'},'Consumible':{c:'#b45309',bg:'#fef3c7',i:'🟡'},'Opcional':{c:'#16a34a',bg:'#dcfce7',i:'🟢'}};
+function _rmaqEsc(s){return String(s===null||s===undefined?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function _rmaqNorm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');}
+function _rmaqEsAdmin(){return !!(currentUser&&(currentUser.rol==='admin'||currentUser.rol==='super'));}
+function _rmaqAreaLabel(id){var a=(PM_AREAS||[]).filter(function(x){return x.id===id;})[0];return a?a.label:(id||'');}
+function _rmaqMaqKey(r){return (r.linea||'')+' · '+(r.maquina||'');}
+function showRefMaquina(){
+  showScreen('screen-ref-maquina');
+  var cont=document.getElementById('rmaq-content');
+  if(!cont)return;
+  cont.innerHTML='<div style="text-align:center;padding:20px;color:#9ca3af">Cargando...</div>';
+  supaFetch('refacciones_maquina','GET',null,'activo=eq.true&order=area_id.asc,linea.asc,maquina.asc,num_parte.asc').then(function(rows){
+    if(rows===null&&_rmaqRows===null){
+      cont.innerHTML='<div class="card text-center" style="padding:30px;color:#dc2626">No se pudo leer la lista de refacciones por máquina. Revisa tu conexión e intenta de nuevo.</div>';
+      return;
+    }
+    if(Array.isArray(rows))_rmaqRows=rows;
+    _rmaqRender();
+  }).catch(function(){
+    if(_rmaqRows!==null){_rmaqRender();return;}
+    cont.innerHTML='<div class="card text-center" style="padding:30px;color:#dc2626">No se pudo leer la lista de refacciones por máquina.</div>';
+  });
+}
+function _rmaqFiltradas(){
+  var f=_rmaqFiltro,q=_rmaqNorm(f.q);
+  return (_rmaqRows||[]).filter(function(r){
+    if(f.area&&r.area_id!==f.area)return false;
+    if(f.maq&&_rmaqMaqKey(r)!==f.maq)return false;
+    if(q&&_rmaqNorm([r.num_parte,r.descripcion,r.motivo,r.notas,r.maquina,r.linea].join(' ')).indexOf(q)<0)return false;
+    return true;
+  });
+}
+function _rmaqRender(){
+  var cont=document.getElementById('rmaq-content');
+  if(!cont)return;
+  var rows=_rmaqRows||[];
+  var areas=[];rows.forEach(function(r){if(r.area_id&&areas.indexOf(r.area_id)<0)areas.push(r.area_id);});
+  var maqs=[];rows.forEach(function(r){if(_rmaqFiltro.area&&r.area_id!==_rmaqFiltro.area)return;var k=_rmaqMaqKey(r);if(maqs.indexOf(k)<0)maqs.push(k);});
+  maqs.sort();
+  if(_rmaqFiltro.maq&&maqs.indexOf(_rmaqFiltro.maq)<0)_rmaqFiltro.maq='';
+  var sel='padding:9px;font-size:.85rem;border:1.5px solid #e5e7eb;border-radius:8px;font-family:Nunito,sans-serif;background:#fff;min-width:0';
+  var html='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">'
+    +'<select id="rmaq-f-area" style="'+sel+'" onchange="_rmaqFiltro.area=this.value;_rmaqFiltro.maq=\'\';_rmaqRender()"><option value="">Todas las áreas</option>'
+    +areas.map(function(a){return '<option value="'+_rmaqEsc(a)+'"'+(a===_rmaqFiltro.area?' selected':'')+'>'+_rmaqEsc(_rmaqAreaLabel(a))+'</option>';}).join('')+'</select>'
+    +'<select id="rmaq-f-maq" style="'+sel+'" onchange="_rmaqFiltro.maq=this.value;_rmaqRender()"><option value="">Todas las máquinas</option>'
+    +maqs.map(function(m){return '<option value="'+_rmaqEsc(m)+'"'+(m===_rmaqFiltro.maq?' selected':'')+'>'+_rmaqEsc(m)+'</option>';}).join('')+'</select>'
+    +'</div>'
+    +'<div style="display:flex;gap:8px;margin-bottom:12px">'
+    +'<input type="text" id="rmaq-f-q" class="form-control" placeholder="🔍 Buscar número de parte o descripción..." value="'+_rmaqEsc(_rmaqFiltro.q)+'" oninput="_rmaqFiltro.q=this.value;_rmaqRenderLista()" style="flex:1;padding:9px;font-size:.85rem">'
+    +'<button onclick="_rmaqExportarExcel()" style="padding:9px 12px;background:#16a34a;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.82rem;cursor:pointer;white-space:nowrap">📥 Excel</button>'
+    +(_rmaqEsAdmin()?'<button onclick="_rmaqAbrirForm(null)" style="padding:9px 12px;background:#5D4037;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:.82rem;cursor:pointer;white-space:nowrap">➕ Nueva</button>':'')
+    +'</div>'
+    +'<div id="rmaq-lista"></div>';
+  cont.innerHTML=html;
+  _rmaqRenderLista();
+}
+function _rmaqRenderLista(){
+  var box=document.getElementById('rmaq-lista');
+  if(!box)return;
+  var rows=_rmaqFiltradas();
+  if(!(_rmaqRows||[]).length){box.innerHTML='<div class="card text-center" style="padding:40px"><div style="font-size:44px">🧰</div><div style="font-weight:700;margin-top:10px">Sin refacciones por máquina registradas</div></div>';return;}
+  if(!rows.length){box.innerHTML='<div class="card text-center" style="padding:30px">Sin resultados con estos filtros</div>';return;}
+  var nCrit=rows.filter(function(r){return r.criticidad==='Crítica';}).length;
+  var grupos={},orden=[];
+  rows.forEach(function(r){var k=_rmaqMaqKey(r);if(!grupos[k]){grupos[k]=[];orden.push(k);}grupos[k].push(r);});
+  var esAdm=_rmaqEsAdmin();
+  var html='<div style="font-size:.8rem;color:#6b7280;margin-bottom:10px">'+rows.length+' refacción(es) · '+orden.length+' máquina(s) · 🔴 '+nCrit+' crítica(s)</div>';
+  orden.forEach(function(k){
+    var g=grupos[k];
+    html+='<div style="margin:14px 0 8px;padding:8px 12px;background:#EFEBE9;border-radius:8px;font-family:Nunito,sans-serif;font-weight:800;color:#5D4037">⚙️ '+_rmaqEsc(k)+' <span style="font-weight:600;font-size:.78rem;color:#8d6e63">· '+_rmaqEsc(_rmaqAreaLabel(g[0].area_id))+' · '+g.length+'</span></div>';
+    g.forEach(function(r){
+      var c=_rmaqCrit[r.criticidad]||{c:'#6b7280',bg:'#f3f4f6',i:'⚪'};
+      html+='<div class="card" style="border-left:4px solid '+c.c+';margin-bottom:8px;padding:12px">'
+        +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">'
+        +'<div style="flex:1;min-width:0">'
+        +'<div style="font-weight:800;font-size:14px">'+_rmaqEsc(r.descripcion)+'</div>'
+        +'<div style="font-size:11.5px;color:#6b7280;margin-top:2px">'+(r.num_parte?'N/P: <b>'+_rmaqEsc(r.num_parte)+'</b> · ':'')+'Cant. sugerida: <b>'+_rmaqEsc(r.cantidad==null?'':r.cantidad)+' '+_rmaqEsc(r.unidad||'')+'</b></div>'
+        +'</div>'
+        +'<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;flex-shrink:0">'
+        +'<span style="background:'+c.bg+';color:'+c.c+';border-radius:6px;padding:2px 8px;font-size:11px;font-weight:800">'+c.i+' '+_rmaqEsc(r.criticidad||'')+'</span>'
+        +'<span style="background:'+(r.origen==='Manual'?'#e0f2fe':'#f3e8ff')+';color:'+(r.origen==='Manual'?'#0369a1':'#7c3aed')+';border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700">'+(r.origen==='Manual'?'📘 Manual':'💡 Recomendada')+'</span>'
+        +'</div></div>'
+        +(r.motivo?'<div style="font-size:12px;color:#374151;margin-top:6px">'+_rmaqEsc(r.motivo)+'</div>':'')
+        +(r.notas?'<div style="font-size:11.5px;color:#6b7280;margin-top:4px">📝 '+_rmaqEsc(r.notas)+'</div>':'')
+        +(esAdm?'<div style="display:flex;gap:6px;margin-top:8px;justify-content:flex-end">'
+          +'<button onclick="_rmaqAbrirForm(\''+_rmaqEsc(r.id)+'\')" style="padding:5px 10px;border:1.5px solid #d1d5db;background:#fff;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer">✏️ Editar</button>'
+          +'<button onclick="_rmaqEliminar(\''+_rmaqEsc(r.id)+'\')" style="padding:5px 10px;border:1.5px solid #fecaca;background:#fff;color:#dc2626;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer">🗑️ Eliminar</button>'
+          +'</div>':'')
+        +'</div>';
+    });
+  });
+  box.innerHTML=html;
+}
+function _rmaqExportarExcel(){
+  var rows=_rmaqFiltradas();
+  if(!rows.length){showAlert('No hay refacciones con estos filtros','warning');return;}
+  var hdrs=['Área','Línea','Máquina','No. de parte','Descripción','Cantidad sugerida','Unidad','Origen','Criticidad','Motivo','Notas'];
+  var data=rows.map(function(r){return [_rmaqAreaLabel(r.area_id),r.linea,r.maquina,r.num_parte,r.descripcion,r.cantidad,r.unidad,r.origen,r.criticidad,r.motivo,r.notas];});
+  var suf=_rmaqFiltro.maq?_rmaqFiltro.maq:(_rmaqFiltro.area?_rmaqAreaLabel(_rmaqFiltro.area):'Todas');
+  suf=suf.replace(/[^A-Za-z0-9ÁÉÍÓÚáéíóúÑñ ]+/g,' ').replace(/\s+/g,'_').replace(/^_|_$/g,'');
+  generarExcelXML(hdrs,data,'Refacciones_por_maquina_'+suf+'.xlsx','Refacciones');
+}
+function _rmaqAbrirForm(id){
+  if(!_rmaqEsAdmin())return;
+  var r=id?(_rmaqRows||[]).filter(function(x){return x.id===id;})[0]:null;
+  if(id&&!r){showAlert('No se encontró la refacción','error');return;}
+  r=r||{area_id:_rmaqFiltro.area||'',linea:'',maquina:'',cantidad:1,unidad:'pza',origen:'Recomendada',criticidad:'Consumible'};
+  var cont=document.getElementById('rmaq-content');
+  if(!cont)return;
+  var inp='width:100%;padding:9px;font-size:.88rem;border:1.5px solid #e5e7eb;border-radius:8px;font-family:Nunito,sans-serif;box-sizing:border-box';
+  var lab='display:block;font-size:12px;font-weight:700;color:#374151;margin:10px 0 4px';
+  function opts(list,val){return list.map(function(o){var v=typeof o==='string'?o:o.id,l=typeof o==='string'?o:o.label;return '<option value="'+_rmaqEsc(v)+'"'+(v===val?' selected':'')+'>'+_rmaqEsc(l)+'</option>';}).join('');}
+  cont.innerHTML='<div class="card" style="padding:14px">'
+    +'<div style="font-family:Nunito,sans-serif;font-weight:800;font-size:15px;color:#5D4037">'+(id?'✏️ Editar refacción':'➕ Nueva refacción')+'</div>'
+    +'<input type="hidden" id="rmaq-id" value="'+_rmaqEsc(id||'')+'">'
+    +'<label style="'+lab+'">Área *</label><select id="rmaq-area" style="'+inp+'" onchange="_rmaqLlenarLineas()"><option value="">Selecciona...</option>'+opts(PM_AREAS||[],r.area_id)+'</select>'
+    +'<label style="'+lab+'">Línea *</label><select id="rmaq-linea" style="'+inp+'" onchange="_rmaqLlenarMaquinas()" data-val="'+_rmaqEsc(r.linea||'')+'"></select>'
+    +'<label style="'+lab+'">Máquina / equipo *</label><input id="rmaq-maquina" list="rmaq-maq-dl" style="'+inp+'" value="'+_rmaqEsc(r.maquina||'')+'"><datalist id="rmaq-maq-dl"></datalist>'
+    +'<label style="'+lab+'">Número de parte</label><input id="rmaq-np" style="'+inp+'" value="'+_rmaqEsc(r.num_parte||'')+'">'
+    +'<label style="'+lab+'">Descripción *</label><input id="rmaq-desc" style="'+inp+'" value="'+_rmaqEsc(r.descripcion||'')+'">'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
+    +'<div><label style="'+lab+'">Cantidad sugerida *</label><input id="rmaq-cant" type="number" min="0" step="any" style="'+inp+'" value="'+_rmaqEsc(r.cantidad==null?'':r.cantidad)+'"></div>'
+    +'<div><label style="'+lab+'">Unidad</label><input id="rmaq-unidad" style="'+inp+'" value="'+_rmaqEsc(r.unidad||'')+'"></div>'
+    +'<div><label style="'+lab+'">Origen</label><select id="rmaq-origen" style="'+inp+'">'+opts(['Manual','Recomendada'],r.origen)+'</select></div>'
+    +'<div><label style="'+lab+'">Criticidad</label><select id="rmaq-crit" style="'+inp+'">'+opts(['Crítica','Consumible','Opcional'],r.criticidad)+'</select></div>'
+    +'</div>'
+    +'<label style="'+lab+'">Motivo (por qué tenerla)</label><textarea id="rmaq-motivo" rows="2" style="'+inp+'">'+_rmaqEsc(r.motivo||'')+'</textarea>'
+    +'<label style="'+lab+'">Notas</label><textarea id="rmaq-notas" rows="2" style="'+inp+'">'+_rmaqEsc(r.notas||'')+'</textarea>'
+    +'<div style="display:flex;gap:8px;margin-top:14px">'
+    +'<button onclick="_rmaqRender()" style="flex:1;padding:11px;border:1.5px solid #d1d5db;background:#fff;border-radius:8px;font-weight:700;cursor:pointer">Cancelar</button>'
+    +'<button id="rmaq-btn-guardar" onclick="_rmaqGuardar()" style="flex:2;padding:11px;border:none;background:#5D4037;color:#fff;border-radius:8px;font-weight:800;cursor:pointer">💾 Guardar</button>'
+    +'</div></div>';
+  _rmaqLlenarLineas();
+}
+function _rmaqLlenarLineas(){
+  var a=(document.getElementById('rmaq-area')||{}).value||'';
+  var sel=document.getElementById('rmaq-linea');if(!sel)return;
+  var val=sel.value||sel.getAttribute('data-val')||'';
+  var lineas=(typeof getLineasPorArea==='function'?getLineasPorArea(a):[]).slice();
+  if(val&&lineas.indexOf(val)<0)lineas.push(val);
+  sel.innerHTML='<option value="">Selecciona...</option>'+lineas.map(function(l){return '<option value="'+_rmaqEsc(l)+'"'+(l===val?' selected':'')+'>'+_rmaqEsc(l)+'</option>';}).join('');
+  sel.setAttribute('data-val','');
+  _rmaqLlenarMaquinas();
+}
+function _rmaqLlenarMaquinas(){
+  var a=(document.getElementById('rmaq-area')||{}).value||'';
+  var l=(document.getElementById('rmaq-linea')||{}).value||'';
+  var dl=document.getElementById('rmaq-maq-dl');if(!dl)return;
+  var eqs=[];
+  try{eqs=(typeof getEquiposPorLinea==='function'?getEquiposPorLinea(a,l):[])||[];}catch(e){eqs=[];}
+  var nombres=[];
+  eqs.forEach(function(e){var n=typeof e==='string'?e:(e&&(e.equipo||e.nombre));if(n&&nombres.indexOf(n)<0)nombres.push(n);});
+  (_rmaqRows||[]).forEach(function(r){if(r.area_id===a&&r.linea===l&&r.maquina&&nombres.indexOf(r.maquina)<0)nombres.push(r.maquina);});
+  dl.innerHTML=nombres.map(function(n){return '<option value="'+_rmaqEsc(n)+'">';}).join('');
+}
+function _rmaqGuardar(){
+  if(!_rmaqEsAdmin())return;
+  function v(id){var el=document.getElementById(id);return el?String(el.value||'').trim():'';}
+  var id=v('rmaq-id');
+  var cantTxt=v('rmaq-cant');
+  var reg={
+    area_id:v('rmaq-area'),linea:v('rmaq-linea'),maquina:v('rmaq-maquina'),num_parte:v('rmaq-np')||null,
+    descripcion:v('rmaq-desc'),cantidad:cantTxt===''?null:Number(cantTxt),unidad:v('rmaq-unidad')||null,
+    origen:v('rmaq-origen')||'Recomendada',criticidad:v('rmaq-crit')||'Consumible',
+    motivo:v('rmaq-motivo')||null,notas:v('rmaq-notas')||null,activo:true,
+    actualizado_por:currentUser.nombre||null,actualizado_ts:Date.now()
+  };
+  if(!reg.area_id||!reg.linea||!reg.maquina||!reg.descripcion||reg.cantidad===null||isNaN(reg.cantidad)){
+    showAlert('Llena Área, Línea, Máquina, Descripción y Cantidad','error');return;
+  }
+  if(id){
+    var prev=(_rmaqRows||[]).filter(function(x){return x.id===id;})[0]||{};
+    reg.id=id;reg.creado_por=prev.creado_por||null;reg.creado_ts=prev.creado_ts||null;
+  } else {
+    reg.id='RMQ-'+Date.now().toString(36).toUpperCase()+'-'+Math.floor(Math.random()*1296).toString(36).toUpperCase();
+    reg.creado_por=currentUser.nombre||null;reg.creado_ts=Date.now();
+  }
+  var btn=document.getElementById('rmaq-btn-guardar');if(btn){btn.disabled=true;btn.textContent='Guardando...';}
+  supaUpsert('refacciones_maquina',reg).then(function(res){
+    if(!res||(Array.isArray(res)&&!res.length)){
+      if(btn){btn.disabled=false;btn.textContent='💾 Guardar';}
+      showAlert('No se pudo guardar. Revisa tu conexión e intenta de nuevo.','error');return;
+    }
+    var nuevo=Array.isArray(res)?res[0]:reg;
+    _rmaqRows=(_rmaqRows||[]).filter(function(x){return x.id!==nuevo.id;});
+    _rmaqRows.push(nuevo);
+    _rmaqRows.sort(function(a,b){return (a.area_id+a.linea+a.maquina+(a.num_parte||'')).localeCompare(b.area_id+b.linea+b.maquina+(b.num_parte||''));});
+    showAlert(id?'Refacción actualizada':'Refacción agregada');
+    _rmaqRender();
+  }).catch(function(){
+    if(btn){btn.disabled=false;btn.textContent='💾 Guardar';}
+    showAlert('No se pudo guardar. Revisa tu conexión e intenta de nuevo.','error');
+  });
+}
+function _rmaqEliminar(id){
+  if(!_rmaqEsAdmin())return;
+  var r=(_rmaqRows||[]).filter(function(x){return x.id===id;})[0];
+  if(!r)return;
+  if(!confirm('¿Eliminar "'+(r.descripcion||'')+'" de '+_rmaqMaqKey(r)+'?'))return;
+  supaFetch('refacciones_maquina','PATCH',{activo:false,actualizado_por:currentUser.nombre||null,actualizado_ts:Date.now()},'id=eq.'+encodeURIComponent(id)).then(function(ok){
+    if(!ok){showAlert('No se pudo eliminar. Intenta de nuevo.','error');return;}
+    _rmaqRows=(_rmaqRows||[]).filter(function(x){return x.id!==id;});
+    showAlert('Refacción eliminada','warning');
+    _rmaqRender();
+  }).catch(function(){showAlert('No se pudo eliminar. Intenta de nuevo.','error');});
+}
+// ── FIN REFACCIONES POR MÁQUINA ───────────────────────────────────
