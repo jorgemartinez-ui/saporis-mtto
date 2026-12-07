@@ -17809,7 +17809,15 @@ function _bombaCambiarTab(tab){
   });
   if(tab==='unidades') renderBombasUnidadesLista();
   else if(tab==='posiciones') renderBombasPosicionesLista();
-  else if(tab==='calendario') renderBombasCalendarioLista();
+  else if(tab==='calendario'){
+    // A petición de Jorge (2026-12-07): la pestaña "Calendario" de Bombas ya no
+    // muestra las tarjetas propias -- en vez de eso abre la misma vista de
+    // rejilla semanal (Programado/Ejecutado/Tarde/Vencida) que usa Plan de
+    // Mantenimiento para cualquier línea, filtrada a la línea "Bombas" (que es
+    // donde ya vive todo el Plan Mtto de Bombas -- ver BOMBA_PLAN_AREA/LINEA).
+    showScreen('screen-plan');
+    showPlanCalendario(BOMBA_PLAN_AREA,BOMBA_PLAN_LINEA);
+  }
 }
 
 // Llena los <select> de Serie (según Tipo) y Modelo con lo que haya ahora
@@ -18297,20 +18305,34 @@ function _bombaGenerarUnaPM03(planId,linea,areaId,componente,descripcion,fechaDu
 // mantenimiento caiga en la fecha correcta y no se reinicie el ciclo completo).
 // Devuelve el id de la PM03 generada (o undefined si ya había una actividad activa).
 function _bombaCrearActividadPlanAlInstalar(pos){
-  var yaActiva=PLAN_ACTIVIDADES.some(function(p){return p.activo!==false&&p.linea===BOMBA_PLAN_LINEA&&p.componente===pos.nombre;});
-  if(yaActiva) return;
-  _bombaAsegurarCatalogoPlanMtto(pos.nombre);
+  // Antes: si ya existía la actividad de catálogo de Plan Mtto para esta
+  // posición (creada en la instalación anterior), la función completa se
+  // saltaba con un "return" temprano -- eso evitaba bien la duplicación del
+  // renglón de catálogo, pero de paso también se saltaba asegurar el
+  // protocolo y generar la PM03 de ESTA instalación, dejando el historial
+  // ligado a pm03Id vacío en cualquier reinstalación (bug reportado por
+  // Jorge 2026-12-07). Ahora solo la creación del renglón de catálogo es
+  // condicional; protocolo+PM03 se generan siempre, reusando el planId
+  // existente cuando ya había uno.
+  var existente=PLAN_ACTIVIDADES.find(function(p){return p.activo!==false&&p.linea===BOMBA_PLAN_LINEA&&p.componente===pos.nombre;});
+  var planId;
+  if(existente){
+    planId=existente.id;
+  } else {
+    _bombaAsegurarCatalogoPlanMtto(pos.nombre);
+    var freqSem=Math.max(1,Math.round(pos.frecuenciaDias/7));
+    var descCatalogo='Mantenimiento de bomba — '+pos.nombre;
+    planId=genID('ACT');
+    var row={id:planId,area_id:BOMBA_PLAN_AREA,linea:BOMBA_PLAN_LINEA,componente:pos.nombre,descripcion:descCatalogo,
+      tipo:'Reemplazo',frecuencia_semanas:freqSem,frecuencia_dias:pos.frecuenciaDias,protocolo:null,
+      requiere_paro:false,activo:true,creado_ts:Date.now(),creado_por:currentUser.nombre};
+    PLAN_ACTIVIDADES.push(row);
+    saveDB('plan_actividades',PLAN_ACTIVIDADES);
+    supaFetch('plan_actividades','POST',row,'').catch(function(){});
+  }
   var u=pos.unidadActualId?BOMBAS_UNIDADES.find(function(x){return x.id===pos.unidadActualId;}):null;
   _bombaAsegurarProtocolo(pos.nombre,u?u.tipo:'positiva');
-  var freqSem=Math.max(1,Math.round(pos.frecuenciaDias/7));
   var desc='Mantenimiento de bomba — '+pos.nombre;
-  var planId=genID('ACT');
-  var row={id:planId,area_id:BOMBA_PLAN_AREA,linea:BOMBA_PLAN_LINEA,componente:pos.nombre,descripcion:desc,
-    tipo:'Reemplazo',frecuencia_semanas:freqSem,frecuencia_dias:pos.frecuenciaDias,protocolo:null,
-    requiere_paro:false,activo:true,creado_ts:Date.now(),creado_por:currentUser.nombre};
-  PLAN_ACTIVIDADES.push(row);
-  saveDB('plan_actividades',PLAN_ACTIVIDADES);
-  supaFetch('plan_actividades','POST',row,'').catch(function(){});
   var fechaInicio=_parseFechaInput(pos.fechaInstalacionActual)||(function(){var d=new Date();d.setHours(0,0,0,0);return d;})();
   var fechaProxima=new Date(fechaInicio.getTime()+pos.frecuenciaDias*86400000);
   var pm03Id=_bombaGenerarUnaPM03(planId,BOMBA_PLAN_LINEA,BOMBA_PLAN_AREA,pos.nombre,desc,fechaProxima,u?u.id:null);
