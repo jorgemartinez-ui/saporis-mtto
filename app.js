@@ -41846,6 +41846,12 @@ function _calVerActividadesCerradas(key){
 var _rmaqRows=null;
 var _rmaqFiltro={area:'',maq:'',q:''};
 var _rmaqAbiertas={};
+// Imágenes por refacción (2026-12-06): imagen_plano_url (recorte del plano, URL
+// pública) e imagen_real (foto real en base64, se baja solo al abrir el grupo,
+// no en la lista, para no cargar todas las fotos de golpe).
+var _rmaqFotoCache={};
+var _rmaqFotoPedidas={};
+var _RMAQ_COLS='id,area_id,linea,maquina,num_parte,descripcion,cantidad,unidad,origen,criticidad,motivo,notas,activo,creado_por,creado_ts,actualizado_por,actualizado_ts,imagen_plano_url,imagen_real_ts';
 var _rmaqCrit={'Crítica':{c:'#dc2626',bg:'#fee2e2',i:'🔴'},'Consumible':{c:'#b45309',bg:'#fef3c7',i:'🟡'},'Opcional':{c:'#16a34a',bg:'#dcfce7',i:'🟢'}};
 function _rmaqEsc(s){return String(s===null||s===undefined?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function _rmaqNorm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');}
@@ -41857,7 +41863,12 @@ function showRefMaquina(){
   var cont=document.getElementById('rmaq-content');
   if(!cont)return;
   cont.innerHTML='<div style="text-align:center;padding:20px;color:#9ca3af">Cargando...</div>';
-  supaFetch('refacciones_maquina','GET',null,'activo=eq.true&order=area_id.asc,linea.asc,maquina.asc,num_parte.asc').then(function(rows){
+  var _rmaqQ='activo=eq.true&order=area_id.asc,linea.asc,maquina.asc,num_parte.asc';
+  supaFetch('refacciones_maquina','GET',null,'select='+_RMAQ_COLS+'&'+_rmaqQ).then(function(rows){
+    // Si las columnas de imagen aún no existen en Supabase, se lee como antes.
+    if(rows===null)return supaFetch('refacciones_maquina','GET',null,_rmaqQ);
+    return rows;
+  }).then(function(rows){
     if(rows===null&&_rmaqRows===null){
       cont.innerHTML='<div class="card text-center" style="padding:30px;color:#dc2626">No se pudo leer la lista de refacciones por máquina. Revisa tu conexión e intenta de nuevo.</div>';
       return;
@@ -41939,6 +41950,7 @@ function _rmaqRenderLista(){
         +'</div></div>'
         +(r.motivo?'<div style="font-size:12px;color:#374151;margin-top:6px">'+_rmaqEsc(r.motivo)+'</div>':'')
         +(r.notas?'<div style="font-size:11.5px;color:#6b7280;margin-top:4px">📝 '+_rmaqEsc(r.notas)+'</div>':'')
+        +_rmaqHtmlImgs(r,esAdm)
         +(esAdm?'<div style="display:flex;gap:6px;margin-top:8px;justify-content:flex-end">'
           +'<button onclick="_rmaqAbrirForm(\''+_rmaqEsc(r.id)+'\')" style="padding:5px 10px;border:1.5px solid #d1d5db;background:#fff;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer">✏️ Editar</button>'
           +'<button onclick="_rmaqEliminar(\''+_rmaqEsc(r.id)+'\')" style="padding:5px 10px;border:1.5px solid #fecaca;background:#fff;color:#dc2626;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer">🗑️ Eliminar</button>'
@@ -41949,6 +41961,89 @@ function _rmaqRenderLista(){
   });
   window._rmaqOrdenGrupos=orden;
   box.innerHTML=html;
+  _rmaqPedirFotos(rows.filter(function(r){var k=_rmaqMaqKey(r);return (k in _rmaqAbiertas)?_rmaqAbiertas[k]:autoAbrir;}));
+}
+function _rmaqHtmlImgs(r,esAdm){
+  var tieneReal=!!r.imagen_real_ts, foto=_rmaqFotoCache[r.id];
+  if(!r.imagen_plano_url&&!tieneReal&&!esAdm)return '';
+  var box='width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;background:#fff;display:block;cursor:pointer';
+  var lbl='font-size:10px;font-weight:700;color:#6b7280;text-align:center;margin-top:2px';
+  var h='<div style="display:flex;gap:10px;margin-top:8px;align-items:flex-start;flex-wrap:wrap">';
+  if(r.imagen_plano_url){
+    h+='<div><img src="'+_rmaqEsc(r.imagen_plano_url)+'" loading="lazy" alt="Plano" style="'+box+'" onclick="_rmaqVerImg(\''+_rmaqEsc(r.id)+'\',\'plano\')"><div style="'+lbl+'">📐 Plano</div></div>';
+  }
+  if(tieneReal){
+    h+='<div>'+(foto?'<img src="'+foto+'" alt="Foto real" style="'+box+'" onclick="_rmaqVerImg(\''+_rmaqEsc(r.id)+'\',\'real\')">'
+      :'<div style="'+box+';display:flex;align-items:center;justify-content:center;font-size:11px;color:#9ca3af" onclick="_rmaqVerImg(\''+_rmaqEsc(r.id)+'\',\'real\')">Cargando…</div>')
+      +'<div style="'+lbl+'">📷 Real</div></div>';
+  }
+  if(esAdm){
+    h+='<div><div onclick="_rmaqElegirFoto(\''+_rmaqEsc(r.id)+'\')" style="'+box+';display:flex;flex-direction:column;align-items:center;justify-content:center;border-style:dashed;color:#5D4037;font-size:11px;font-weight:700;text-align:center;line-height:1.3">📷<br>'+(tieneReal?'Cambiar<br>foto real':'Subir<br>foto real')+'</div></div>';
+  }
+  return h+'</div>';
+}
+// Baja (una sola vez por refacción) las fotos reales de las refacciones visibles.
+function _rmaqPedirFotos(rows){
+  var ids=(rows||[]).filter(function(r){return r.imagen_real_ts&&!_rmaqFotoCache[r.id]&&!_rmaqFotoPedidas[r.id];}).map(function(r){return r.id;});
+  if(!ids.length)return;
+  ids.forEach(function(id){_rmaqFotoPedidas[id]=true;});
+  for(var i=0;i<ids.length;i+=20){
+    (function(b){
+      supaFetch('refacciones_maquina','GET',null,'select=id,imagen_real&id=in.('+b.map(encodeURIComponent).join(',')+')').then(function(res){
+        if(!Array.isArray(res)){b.forEach(function(id){delete _rmaqFotoPedidas[id];});return;}
+        res.forEach(function(x){if(x.imagen_real)_rmaqFotoCache[x.id]=x.imagen_real;});
+        if(document.getElementById('rmaq-lista'))_rmaqRenderLista();
+      }).catch(function(){b.forEach(function(id){delete _rmaqFotoPedidas[id];});});
+    })(ids.slice(i,i+20));
+  }
+}
+function _rmaqVerImg(id,tipo){
+  var r=(_rmaqRows||[]).filter(function(x){return x.id===id;})[0];if(!r)return;
+  var src=tipo==='plano'?r.imagen_plano_url:_rmaqFotoCache[id];
+  if(!src){if(tipo==='real'){_rmaqPedirFotos([r]);showAlert('Cargando foto, intenta de nuevo en un momento','warning');}return;}
+  var prev=document.getElementById('rmaq-visor');if(prev)prev.remove();
+  var d=document.createElement('div');d.id='rmaq-visor';
+  d.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;box-sizing:border-box';
+  var quitar=(tipo==='real'&&_rmaqEsAdmin())?'<button onclick="event.stopPropagation();_rmaqQuitarFoto(\''+_rmaqEsc(id)+'\')" style="padding:8px 12px;border:none;background:#dc2626;color:#fff;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer">🗑️ Quitar foto real</button>':'';
+  d.innerHTML='<div style="color:#fff;font-family:Nunito,sans-serif;font-weight:800;font-size:14px;margin-bottom:8px;text-align:center">'+(tipo==='plano'?'📐 Plano':'📷 Foto real')+' · '+_rmaqEsc(r.descripcion||'')+'</div>'
+    +'<img src="'+_rmaqEsc(src)+'" style="max-width:100%;max-height:78vh;object-fit:contain;background:#fff;border-radius:8px">'
+    +'<div style="display:flex;gap:8px;margin-top:10px">'+quitar+'<button onclick="document.getElementById(\'rmaq-visor\').remove()" style="padding:8px 14px;border:none;background:#fff;color:#111;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer">✕ Cerrar</button></div>';
+  d.onclick=function(e){if(e.target===d)d.remove();};
+  document.body.appendChild(d);
+}
+function _rmaqElegirFoto(id){
+  if(!_rmaqEsAdmin())return;
+  var inp=document.getElementById('rmaq-foto-input');
+  if(!inp){inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.id='rmaq-foto-input';inp.style.display='none';document.body.appendChild(inp);}
+  inp.value='';
+  inp.onchange=function(){var file=inp.files&&inp.files[0];if(file)_rmaqSubirFoto(id,file);};
+  inp.click();
+}
+function _rmaqSubirFoto(id,file){
+  if(!_rmaqEsAdmin())return;
+  showAlert('Subiendo foto...','warning');
+  comprimirImagen(file,function(b64){
+    var ts=Date.now();
+    supaFetch('refacciones_maquina','PATCH',{imagen_real:b64,imagen_real_ts:ts,actualizado_por:currentUser.nombre||null,actualizado_ts:ts},'id=eq.'+encodeURIComponent(id)).then(function(ok){
+      if(!ok){showAlert('No se pudo subir la foto. Revisa tu conexión e intenta de nuevo.','error');return;}
+      _rmaqFotoCache[id]=b64;
+      (_rmaqRows||[]).forEach(function(x){if(x.id===id)x.imagen_real_ts=ts;});
+      showAlert('Foto real guardada');
+      _rmaqRenderLista();
+    }).catch(function(){showAlert('No se pudo subir la foto. Revisa tu conexión e intenta de nuevo.','error');});
+  });
+}
+function _rmaqQuitarFoto(id){
+  if(!_rmaqEsAdmin())return;
+  if(!confirm('¿Quitar la foto real de esta refacción?'))return;
+  supaFetch('refacciones_maquina','PATCH',{imagen_real:null,imagen_real_ts:null,actualizado_por:currentUser.nombre||null,actualizado_ts:Date.now()},'id=eq.'+encodeURIComponent(id)).then(function(ok){
+    if(!ok){showAlert('No se pudo quitar la foto. Intenta de nuevo.','error');return;}
+    delete _rmaqFotoCache[id];
+    (_rmaqRows||[]).forEach(function(x){if(x.id===id)x.imagen_real_ts=null;});
+    var v=document.getElementById('rmaq-visor');if(v)v.remove();
+    showAlert('Foto real quitada','warning');
+    _rmaqRenderLista();
+  }).catch(function(){showAlert('No se pudo quitar la foto. Intenta de nuevo.','error');});
 }
 function _rmaqToggle(i){
   var k=(window._rmaqOrdenGrupos||[])[i];
@@ -42049,6 +42144,7 @@ function _rmaqGuardar(){
       showAlert('No se pudo guardar. Revisa tu conexión e intenta de nuevo.','error');return;
     }
     var nuevo=Array.isArray(res)?res[0]:reg;
+    if(nuevo&&nuevo.imagen_real){_rmaqFotoCache[nuevo.id]=nuevo.imagen_real;delete nuevo.imagen_real;}
     _rmaqAbiertas[_rmaqMaqKey(nuevo)]=true;
     _rmaqRows=(_rmaqRows||[]).filter(function(x){return x.id!==nuevo.id;});
     _rmaqRows.push(nuevo);
