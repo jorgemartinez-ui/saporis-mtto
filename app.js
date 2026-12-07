@@ -18234,11 +18234,21 @@ function _bombaAsegurarProtocolo(equipoKey,tipo){
   var existente=PROTOCOLOS_PM03_SUPA.find(function(s){return s.linea===BOMBA_PLAN_LINEA&&s.equipo===equipoKey;});
   if(existente){
     existente.actividades=acts;
-    supaFetch('protocolos_pm03','PATCH',{actividades:acts},'id=eq.'+existente.id).catch(function(){});
+    if(existente.id) supaFetch('protocolos_pm03','PATCH',{actividades:acts},'id=eq.'+existente.id);
   } else {
-    var row={id:genID('PROTO'),linea:BOMBA_PLAN_LINEA,equipo:equipoKey,equipo_secundario:'',codigo:'REG-MTT-002.02',actividades:acts,activo:true};
-    PROTOCOLOS_PM03_SUPA.push(row);
-    supaFetch('protocolos_pm03','POST',row,'').catch(function(){});
+    // id.uuid lo genera Supabase -- protocolos_pm03.id es uuid, no texto como el
+    // resto de las tablas de la app (bug encontrado 2026-12-07: un id tipo
+    // genID('PROTO') tronaba el POST con 22P02 "invalid input syntax for type
+    // uuid", y como supaFetch nunca rechaza en error, quedaba guardado solo en
+    // memoria -- se veía bien en la misma sesión pero nunca llegaba a Supabase,
+    // por eso "PM03 por semana" (que sí vuelve a leer de Supabase) lo marcaba
+    // "Sin protocolo"). Se manda sin id y se recoge el uuid real de la respuesta.
+    var payload={linea:BOMBA_PLAN_LINEA,equipo:equipoKey,equipo_secundario:'',codigo:'REG-MTT-002.02',actividades:acts,activo:true};
+    var localRow=Object.assign({id:null},payload);
+    PROTOCOLOS_PM03_SUPA.push(localRow);
+    supaFetch('protocolos_pm03','POST',payload,'').then(function(rows){
+      if(Array.isArray(rows)&&rows[0]&&rows[0].id) localRow.id=rows[0].id;
+    });
   }
 }
 
@@ -18635,17 +18645,25 @@ function _bombaUltimaPM03Cerrada(unidadId){
 // regular/reprogramar, no solo bien/mal).
 function _bombaCheckRollup(pm03){
   var proto=_pm3ProtocoloEfectivo(pm03);
-  var estados=pm03.actividadesEstadoFinal||pm03.actividadesEstado||{};
+  // OJO: el emparejamiento es POR ACTIVIDAD (igual que en la pantalla de cierre,
+  // ver "var ef=(p.actividadesEstadoFinal||{})[a.id]||(p.actividadesEstado||{})[a.id]"),
+  // no por objeto completo -- actividadesEstadoFinal casi siempre existe como
+  // objeto vacío "{}" (verdadero en JS), así que "actividadesEstadoFinal||
+  // actividadesEstado" nunca caía al segundo aunque el primero no tuviera nada
+  // adentro. Eso dejaba el checklist en blanco aunque Jorge sí lo hubiera
+  // llenado (bug reportado 2026-12-07: "lo llené pero no se ligó al historial").
+  var ef=pm03.actividadesEstadoFinal||{}, ei=pm03.actividadesEstado||{};
   var grupos={motor:[],reductor:[],bomba:[]};
   (proto&&proto.actividades||[]).forEach(function(a){
     var pre=(a.desc||'').split('—')[0].trim().toLowerCase();
-    if(grupos[pre]!==undefined) grupos[pre].push(estados[a.id]);
+    if(grupos[pre]!==undefined) grupos[pre].push(ef[a.id]||ei[a.id]||'');
   });
   function rollup(arr){
-    if(!arr.length) return null;
-    if(arr.some(function(e){return e==='C';})) return 'rojo';
-    if(arr.some(function(e){return e==='R';})) return 'amarillo';
-    if(arr.every(function(e){return e==='B';})) return 'verde';
+    var vals=arr.filter(function(e){return e;});
+    if(!vals.length) return null;
+    if(vals.some(function(e){return e==='C';})) return 'rojo';
+    if(vals.some(function(e){return e==='R';})) return 'amarillo';
+    if(vals.every(function(e){return e==='B';})) return 'verde';
     return null;
   }
   return {motor:rollup(grupos.motor),reductor:rollup(grupos.reductor),bomba:rollup(grupos.bomba)};
