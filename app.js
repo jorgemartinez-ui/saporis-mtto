@@ -16296,7 +16296,7 @@ function reintentarOrdenesSync(){
 }
 setTimeout(reintentarOrdenesSync, 5000);
 setInterval(reintentarOrdenesSync, 5*60*1000);
-function savePM03Supa(p){supaUpsert('pm03_plan',{id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,ts:p.ts||Date.now(),liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
+function savePM03Supa(p){supaUpsert('pm03_plan',{id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,ts:p.ts||Date.now(),unidad_id:p.unidadId||undefined,liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
   semanas_vencidas:p.semanasVencidas&&p.semanasVencidas.length?JSON.stringify(p.semanasVencidas):undefined,
   motivo_recorrido:p.motivoRecorrido||undefined,
   protocolo_snapshot:p.protocoloSnapshot?JSON.stringify(p.protocoloSnapshot):undefined,
@@ -17994,9 +17994,13 @@ function renderBombasUnidadesLista(){
       +'</div>'
       +'<span style="font-size:11px;font-weight:700;color:'+est.color+'">'+est.txt+'</span>'
       +'</div>'
+      +_bombaCheckBadgesHTML(u.id,u.tipo)
       +(esAdmin?'<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'
         +(u.estado==='pendiente_mtto'?'<button class="btn btn-outline btn-sm" style="width:auto;padding:5px 10px;color:#16a34a" onclick="marcarUnidadLista(\''+u.id+'\')">✅ Marcar lista</button>':'')
+        +'<button class="btn btn-outline btn-sm" style="width:auto;padding:5px 10px" onclick="_bombaDetonarPM03Manual(\''+u.id+'\')">🧰 Detonar PM03</button>'
+        +'<button class="btn btn-outline btn-sm" style="width:auto;padding:5px 10px" onclick="_bombaToggleHistorial(\''+u.id+'\')">📋 Historial</button>'
         +'<button class="btn btn-outline btn-sm" style="width:auto;padding:5px 10px" onclick="abrirFormBomba(\''+u.id+'\')">✏️ Editar</button><button class="btn btn-outline btn-sm" style="width:auto;padding:5px 10px;color:#dc2626" onclick="eliminarBomba(\''+u.id+'\')">🗑️ Baja</button></div>':'')
+      +'<div id="bomba-hist-'+u.id+'" style="display:none;margin-top:6px;background:#fafafa;border-radius:8px;overflow:hidden"></div>'
       +'</div>';
   }).join('');
 }
@@ -18183,46 +18187,96 @@ function _bombaRenombrarEnPlanMtto(nombreViejo,nombreNuevo){
   }
 }
 
-// Genera la serie completa de PM03 (hasta año actual+10) de la actividad recurrente
-// de una posición, desde fechaInicio -- mismo algoritmo que guardarNuevaActividad,
-// reutilizado aquí para la línea "Bombas".
-function _bombaGenerarSeriePM03(planId,linea,areaId,componente,descripcion,freqSem,fechaInicio){
-  var anioLimite=currentYear()+10;
-  var usados=_usadosPM03Base();
-  var nuevas=[];
-  var fechaIter=new Date(fechaInicio.getTime());
-  while(fechaIter.getFullYear()<=anioLimite){
-    var pm3Id=_genPM03IdUnico(usados);
-    nuevas.push({id:pm3Id,linea:linea,area:areaId,componente:componente,actividad:descripcion,
-      semana:getWeekNumber(fechaIter),año:fechaIter.getFullYear(),
-      tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
-      generadoPor:'Plan Mtto — Bombas',actividadPlanId:planId,
-      ts:Date.now(),horaCreacion:new Date().toISOString()});
-    fechaIter=new Date(fechaIter.getTime());
-    fechaIter.setDate(fechaIter.getDate()+freqSem*7);
+// Checklist Motor/Reductor/Bomba para el protocolo de PM03 de bombas -- a
+// petición de Jorge (2026-12-07): las centrífugas no llevan Reductor, solo
+// Motor y Bomba. El prefijo "Motor — "/"Reductor — "/"Bomba — " en cada desc
+// es lo que usa _bombaCheckRollup para agrupar el resultado de cada sección
+// (verde/amarillo/rojo) -- se deja en el texto (no en un campo aparte) porque
+// un campo extra no sobreviviría si Jorge edita este protocolo a mano desde
+// Admin → Protocolos PM03 (guardarProtocolo solo conserva id/desc/tipo/hrs).
+function _bombaProtocoloActividadesBomba(tipo){
+  var acts=[
+    {desc:'Motor — Revisión de baleros',tipo:'Inspección',hrs:0.5},
+    {desc:'Motor — Medición de fases',tipo:'Medición',hrs:0.5},
+    {desc:'Motor — Caja de conexiones',tipo:'Inspección',hrs:0.3},
+    {desc:'Motor — Cable de alimentación',tipo:'Inspección',hrs:0.2}
+  ];
+  if(tipo!=='centrifuga'){
+    acts=acts.concat([
+      {desc:'Reductor — Inspección de engranes',tipo:'Inspección',hrs:0.5},
+      {desc:'Reductor — Cambio de aceite',tipo:'Inspección',hrs:0.5},
+      {desc:'Reductor — Baleros (si aplica)',tipo:'Inspección',hrs:0.3}
+    ]);
   }
-  nuevas.forEach(function(p){ PM03_PLAN.push(p); });
+  acts=acts.concat(tipo==='centrifuga'?[
+    {desc:'Bomba — Revisión de motor e impulsor',tipo:'Inspección',hrs:0.5},
+    {desc:'Bomba — Sello mecánico',tipo:'Inspección',hrs:0.5},
+    {desc:'Bomba — Flecha',tipo:'Inspección',hrs:0.3}
+  ]:[
+    {desc:'Bomba — Cambio de retenes',tipo:'Inspección',hrs:0.5},
+    {desc:'Bomba — Baleros',tipo:'Inspección',hrs:0.3},
+    {desc:'Bomba — Lóbulos',tipo:'Inspección',hrs:0.5},
+    {desc:'Bomba — Camisa',tipo:'Inspección',hrs:0.3},
+    {desc:'Bomba — Flechas',tipo:'Inspección',hrs:0.3},
+    {desc:'Bomba — O-rings',tipo:'Inspección',hrs:0.2}
+  ]);
+  return acts.map(function(a,i){return {id:i+1,desc:a.desc,tipo:a.tipo,hrs:a.hrs};});
+}
+
+// Crea o actualiza (sin duplicar) el protocolo PM03 de un equipo de bombas --
+// mismo mecanismo/tabla que Admin → Protocolos PM03 (protocolos_pm03), para que
+// la PM03 generada traiga su checklist real y Jorge pueda verlo/editarlo ahí
+// igual que cualquier otro protocolo. equipo_secundario se deja vacío a propósito:
+// así emparata por línea+equipo sin importar el texto exacto de la actividad
+// (ver getProtocoloPM03, nivel 2 de emparejamiento).
+function _bombaAsegurarProtocolo(equipoKey,tipo){
+  var acts=_bombaProtocoloActividadesBomba(tipo);
+  var existente=PROTOCOLOS_PM03_SUPA.find(function(s){return s.linea===BOMBA_PLAN_LINEA&&s.equipo===equipoKey;});
+  if(existente){
+    existente.actividades=acts;
+    supaFetch('protocolos_pm03','PATCH',{actividades:acts},'id=eq.'+existente.id).catch(function(){});
+  } else {
+    var row={id:genID('PROTO'),linea:BOMBA_PLAN_LINEA,equipo:equipoKey,equipo_secundario:'',codigo:'REG-MTT-002.02',actividades:acts,activo:true};
+    PROTOCOLOS_PM03_SUPA.push(row);
+    supaFetch('protocolos_pm03','POST',row,'').catch(function(){});
+  }
+}
+
+// Genera UNA sola PM03 (la siguiente por vencer) -- a petición explícita de
+// Jorge (2026-12-07): las bombas son unidades rotables de stock, pueden quedarse
+// meses sin instalar, así que ya no se genera una serie completa hasta
+// año+10 (eso generaba decenas de PM03 que nunca se iban a ejecutar). La
+// SIGUIENTE PM03 solo se genera cuando la bomba se vuelva a instalar (en esta
+// posición o en otra) -- ver _bombaCrearActividadPlanAlInstalar.
+function _bombaGenerarUnaPM03(planId,linea,areaId,componente,descripcion,fechaDue,unidadId){
+  var usados=_usadosPM03Base();
+  var pm3Id=_genPM03IdUnico(usados);
+  var p={id:pm3Id,linea:linea,area:areaId,componente:componente,actividad:descripcion,
+    semana:getWeekNumber(fechaDue),año:fechaDue.getFullYear(),
+    tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
+    generadoPor:'Plan Mtto — Bombas',actividadPlanId:planId,unidadId:unidadId||null,
+    ts:Date.now(),horaCreacion:new Date().toISOString()};
+  PM03_PLAN.push(p);
   saveDB('pm03_plan',PM03_PLAN);
-  var supaRows=nuevas.map(function(p){
-    return {id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,
-      semana:p.semana,anio:p.año,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,
-      estado:p.estado||'abierta',generado_por:p.generadoPor||null,ts:p.ts||Date.now(),estado_flujo:'ejecucion',fuente_excel:false};
-  });
-  if(supaRows.length) supaUpsert('pm03_plan',supaRows).catch(function(){});
-  return nuevas.length;
+  savePM03Supa(p);
+  return p.id;
 }
 
 // Al instalar una bomba en una posición: crea (si no existe ya una activa) la
-// actividad recurrente de Plan Mtto para esa posición y genera su serie de PM03
-// desde la fecha REAL de instalación (pos.fechaInstalacionActual) -- decisión
-// explícita de Jorge: el conteo arranca con la bomba instalada, no desde que se
-// creó la posición. Esa fecha puede ser de hoy (instalación nueva) o retroactiva
-// (Jorge dando de alta una bomba que ya llevaba tiempo ahí, para que el próximo
+// actividad recurrente de Plan Mtto para esa posición, asegura su protocolo
+// (Motor/Reductor/Bomba según el tipo de la unidad instalada) y genera UNA sola
+// PM03 con vencimiento en fechaInstalación+frecuencia -- decisión explícita de
+// Jorge: el conteo arranca con la bomba instalada, no desde que se creó la
+// posición. Esa fecha puede ser de hoy (instalación nueva) o retroactiva (Jorge
+// dando de alta una bomba que ya llevaba tiempo ahí, para que el próximo
 // mantenimiento caiga en la fecha correcta y no se reinicie el ciclo completo).
+// Devuelve el id de la PM03 generada (o undefined si ya había una actividad activa).
 function _bombaCrearActividadPlanAlInstalar(pos){
   var yaActiva=PLAN_ACTIVIDADES.some(function(p){return p.activo!==false&&p.linea===BOMBA_PLAN_LINEA&&p.componente===pos.nombre;});
   if(yaActiva) return;
   _bombaAsegurarCatalogoPlanMtto(pos.nombre);
+  var u=pos.unidadActualId?BOMBAS_UNIDADES.find(function(x){return x.id===pos.unidadActualId;}):null;
+  _bombaAsegurarProtocolo(pos.nombre,u?u.tipo:'positiva');
   var freqSem=Math.max(1,Math.round(pos.frecuenciaDias/7));
   var desc='Mantenimiento de bomba — '+pos.nombre;
   var planId=genID('ACT');
@@ -18233,12 +18287,13 @@ function _bombaCrearActividadPlanAlInstalar(pos){
   saveDB('plan_actividades',PLAN_ACTIVIDADES);
   supaFetch('plan_actividades','POST',row,'').catch(function(){});
   var fechaInicio=_parseFechaInput(pos.fechaInstalacionActual)||(function(){var d=new Date();d.setHours(0,0,0,0);return d;})();
-  var generadas=_bombaGenerarSeriePM03(planId,BOMBA_PLAN_LINEA,BOMBA_PLAN_AREA,pos.nombre,desc,freqSem,fechaInicio);
+  var fechaProxima=new Date(fechaInicio.getTime()+pos.frecuenciaDias*86400000);
+  var pm03Id=_bombaGenerarUnaPM03(planId,BOMBA_PLAN_LINEA,BOMBA_PLAN_AREA,pos.nombre,desc,fechaProxima,u?u.id:null);
   var hoyMedianoche=new Date(); hoyMedianoche.setHours(0,0,0,0);
-  if(fechaInicio<hoyMedianoche){
+  if(fechaProxima<hoyMedianoche){
     showAlert('⚠️ '+pos.nombre+': según la fecha de instalación capturada, ya tiene mantenimiento vencido — revísalo en PM03 (Plan Mtto → Bombas).','warning');
   }
-  return generadas;
+  return pm03Id;
 }
 
 // Al retirar una bomba: se cancela (desactiva) la actividad de Plan Mtto de esa
@@ -18377,6 +18432,7 @@ function renderBombasPosicionesLista(){
       +'</div>'
       +'<span style="font-size:11px;font-weight:700;color:'+sem.color+';text-align:right">'+sem.txt+'</span>'
       +'</div>'
+      +(u?_bombaCheckBadgesHTML(u.id,u.tipo):'')
       +(esAdmin?'<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'
         +(u?'<button class="btn btn-outline btn-sm" style="width:auto;padding:5px 10px;color:#dc2626" onclick="retirarBombaDePosicion(\''+p.id+'\')">⬅️ Retirar bomba</button>'
           :'<button class="btn btn-outline btn-sm" style="width:auto;padding:5px 10px" onclick="instalarBombaEnPosicion(\''+p.id+'\')">➕ Instalar bomba</button>')
@@ -18460,7 +18516,12 @@ function _bombaInstalarCore(unidadId,posicionId,fechaInstalacion){
   BOMBAS_HISTORIAL.unshift(hist);
   saveDB('bombas_historial',BOMBAS_HISTORIAL);
   supaFetch('bombas_historial','POST',{id:hist.id,unidad_id:unidadId,posicion_id:posicionId,fecha_instalacion:hoy,fecha_retiro:null,instalado_por:hist.instaladoPor,motivo_retiro:null,pm03_id:null},'').catch(function(){});
-  _bombaCrearActividadPlanAlInstalar(pos);
+  var pm03IdGenerado=_bombaCrearActividadPlanAlInstalar(pos);
+  if(pm03IdGenerado){
+    hist.pm03Id=pm03IdGenerado;
+    saveDB('bombas_historial',BOMBAS_HISTORIAL);
+    supaFetch('bombas_historial','PATCH',{pm03_id:pm03IdGenerado},'id=eq.'+hist.id).catch(function(){});
+  }
   showAlert('✅ Bomba '+unidadId+' instalada en '+pos.nombre);
   renderBombasPosicionesLista();
   renderBombasCalendarioLista();
@@ -18529,6 +18590,105 @@ function marcarUnidadLista(id){
   supaFetch('bombas_unidades','PATCH',{estado:'disponible'},'id=eq.'+id).catch(function(){});
   showAlert('✅ Unidad '+id+' lista para instalar');
   renderBombasUnidadesLista();
+}
+
+// Botón "Detonar PM03" de cada unidad -- a petición de Jorge: generar la PM03 de
+// mantenimiento de una bomba sin necesidad de instalarla (está en stock pero se
+// le da servicio). Usa la pantalla normal de PM03 (misma lista/detalle/cierre
+// que cualquier otra), con línea fija "Bombas" y componente "Bomba <ID>" para
+// que quede identificada aunque no esté instalada en ninguna posición.
+function _bombaDetonarPM03Manual(unidadId){
+  var u=BOMBAS_UNIDADES.find(function(x){return x.id===unidadId;});
+  if(!u) return;
+  if(!confirm('¿Generar una PM03 de mantenimiento para la bomba '+u.id+'?')) return;
+  var equipoKey='Bomba '+u.id;
+  _bombaAsegurarProtocolo(equipoKey,u.tipo);
+  var usados=_usadosPM03Base();
+  var pm3Id=_genPM03IdUnico(usados);
+  var pm03={id:pm3Id,linea:BOMBA_PLAN_LINEA,area:BOMBA_PLAN_AREA,componente:equipoKey,
+    actividad:'Mantenimiento de bomba — '+u.id,semana:currentWeek(),año:currentYear(),
+    tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
+    generadoPor:nombreEfectivo()||'Sistema',unidadId:u.id,
+    ts:Date.now(),horaCreacion:new Date().toISOString()};
+  PM03_PLAN.push(pm03);
+  saveDB('pm03_plan',PM03_PLAN);
+  savePM03Supa(pm03);
+  showAlert('✅ Se generó la '+pm3Id+' para la bomba '+u.id);
+  renderBombasUnidadesLista();
+}
+
+// Última PM03 cerrada ligada a una unidad (para el checklist rápido Motor/
+// Reductor/Bomba) -- cualquier PM03 con unidadId===u.id cuenta: tanto la
+// generada al instalar como la del botón "Detonar PM03".
+function _bombaUltimaPM03Cerrada(unidadId){
+  if(!unidadId) return null;
+  var cerradas=(PM03_PLAN||[]).filter(function(p){return p.unidadId===unidadId&&p.estado==='cerrada';});
+  if(!cerradas.length) return null;
+  cerradas.sort(function(a,b){return (b.cerradaTs||0)-(a.cerradaTs||0);});
+  return cerradas[0];
+}
+
+// Agrupa el resultado (B/R/C) de cada actividad del protocolo de una PM03 de
+// bomba ya cerrada, por sección (Motor/Reductor/Bomba, según el prefijo del
+// desc) -- verde si toda la sección salió "Bien", amarillo si alguna quedó
+// "Regular", rojo si alguna quedó "Reprogramar" (a petición de Jorge: bueno/
+// regular/reprogramar, no solo bien/mal).
+function _bombaCheckRollup(pm03){
+  var proto=_pm3ProtocoloEfectivo(pm03);
+  var estados=pm03.actividadesEstadoFinal||pm03.actividadesEstado||{};
+  var grupos={motor:[],reductor:[],bomba:[]};
+  (proto&&proto.actividades||[]).forEach(function(a){
+    var pre=(a.desc||'').split('—')[0].trim().toLowerCase();
+    if(grupos[pre]!==undefined) grupos[pre].push(estados[a.id]);
+  });
+  function rollup(arr){
+    if(!arr.length) return null;
+    if(arr.some(function(e){return e==='C';})) return 'rojo';
+    if(arr.some(function(e){return e==='R';})) return 'amarillo';
+    if(arr.every(function(e){return e==='B';})) return 'verde';
+    return null;
+  }
+  return {motor:rollup(grupos.motor),reductor:rollup(grupos.reductor),bomba:rollup(grupos.bomba)};
+}
+
+// Fila de 2 o 3 "focos" (Motor/Reductor/Bomba, sin Reductor para centrífugas)
+// con el resultado de la última PM03 cerrada de esa unidad -- visible en
+// Unidades y en Posiciones (sobre la bomba instalada), como pidió Jorge.
+function _bombaCheckBadgesHTML(unidadId,tipo){
+  var secciones=(tipo==='centrifuga')?['motor','bomba']:['motor','reductor','bomba'];
+  var labels={motor:'Motor',reductor:'Reductor',bomba:'Bomba'};
+  var ic={verde:'✅',amarillo:'🟡',rojo:'🔴'};
+  var ultima=_bombaUltimaPM03Cerrada(unidadId);
+  var r=ultima?_bombaCheckRollup(ultima):{};
+  var html='<div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap">'+secciones.map(function(s){
+    var icono=r[s]?ic[r[s]]:'○';
+    return '<span style="font-size:10px;font-weight:700;color:#374151;background:#f3f4f6;border-radius:6px;padding:2px 6px">'+icono+' '+labels[s]+'</span>';
+  }).join('')+'</div>';
+  if(ultima) html+='<div style="font-size:10px;color:#9ca3af;margin-top:2px">Último mtto: '+fmtDate(ultima.cerradaTs)+' · <a style="color:#2563eb;cursor:pointer" onclick="event.stopPropagation();showDetallePM03(\''+ultima.id+'\')">ver</a></div>';
+  return html;
+}
+
+// Lista del historial completo de mantenimientos de una unidad (todas sus PM03
+// cerradas, con el resultado por sección) -- se pide bajo demanda (botón
+// "Historial") para no calcular esto en cada render de la lista completa.
+function _bombaHistorialHTML(unidadId){
+  var cerradas=(PM03_PLAN||[]).filter(function(p){return p.unidadId===unidadId&&p.estado==='cerrada';}).sort(function(a,b){return (b.cerradaTs||0)-(a.cerradaTs||0);});
+  if(!cerradas.length) return '<div style="font-size:12px;color:#9ca3af;padding:6px 4px">Sin mantenimientos registrados aún</div>';
+  var ic={verde:'✅',amarillo:'🟡',rojo:'🔴'};
+  return cerradas.map(function(p){
+    var r=_bombaCheckRollup(p);
+    var partes=['motor','reductor','bomba'].filter(function(k){return r[k];}).map(function(k){return (ic[r[k]]||'○')+' '+k.charAt(0).toUpperCase()+k.slice(1);});
+    return '<div style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-size:12px;cursor:pointer" onclick="showDetallePM03(\''+p.id+'\')">'
+      +'<div style="font-weight:700">'+fmtDate(p.cerradaTs)+' — '+p.id+'</div>'
+      +(partes.length?'<div style="color:#6b7280">'+partes.join(' · ')+'</div>':'')
+      +'</div>';
+  }).join('');
+}
+function _bombaToggleHistorial(unidadId){
+  var cont=document.getElementById('bomba-hist-'+unidadId);
+  if(!cont) return;
+  if(cont.style.display==='none'){ cont.innerHTML=_bombaHistorialHTML(unidadId); cont.style.display='block'; }
+  else cont.style.display='none';
 }
 
 // ================================================================
