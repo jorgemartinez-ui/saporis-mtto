@@ -15943,6 +15943,10 @@ function syncSupabase(){
         generadoPor:r.generado_por,ts:r.ts,
         origenOT:r.origen_ot||(local?local.origenOT:null),
         origenPM02:r.origen_pm02||(local?local.origenPM02:null),
+        // Liga PM03 ↔ unidad de bomba (ver _bombaUltimaPM03Cerrada/_bombaCheckRollup) --
+        // faltaba en este mapeo (bug reportado 2026-12-07: "no se ligó al historial"),
+        // así que unidadId se perdía en cada resync aunque Supabase ya la tuviera guardada.
+        unidadId:r.unidad_id||(local?local.unidadId:null),
         // Campos protocolo
         refaccionesUsadas:r.refacciones_usadas||(local?local.refaccionesUsadas:null),
         herramientaIngresada:r.herramienta_ingresada||(local?local.herramientaIngresada:null),
