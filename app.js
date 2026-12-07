@@ -18468,38 +18468,123 @@ function renderBombasPosicionesLista(){
   }).join('');
 }
 
+// Tarjeta compacta de una unidad suelta (sin instalar) para las secciones 2/3
+// del Calendario de Bombas.
+function _bombaCardUnidadCalendario(u){
+  var est=BOMBAS_ESTADO_LABEL[u.estado]||BOMBAS_ESTADO_LABEL.disponible;
+  return '<div class="card" style="padding:10px 12px;margin-bottom:6px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'
+    +'<div><div style="font-weight:800;font-size:13px">'+u.id+'</div>'
+    +'<div style="font-size:11px;color:#6b7280">'+(u.tipo==='centrifuga'?'Centrífuga':'Positiva')+' · Modelo '+(u.modelo||'—')+(u.potenciaHp?' · '+u.potenciaHp+' HP':'')+'</div></div>'
+    +'<span style="font-size:11px;font-weight:700;color:'+est.color+'">'+est.txt+'</span>'
+    +'</div></div>';
+}
+
+// Ordena/agrupa una lista de unidades "por tamaño" (a petición de Jorge,
+// 2026-12-07): primero positivas, sub-agrupadas por modelo en el mismo orden
+// en que estén capturados en Admin → Listas → "Bombas — Modelos (tamaño)" (así
+// Jorge controla el orden de tamaños sin tocar código, ej. 130, 60, ZL25,
+// ZL20...); modelos que no estén en ese catálogo quedan al final. Después las
+// centrífugas, de mayor a menor HP.
+function _bombaOrdenUnidadesPorTamano(lista){
+  var modelos=LISTAS.bomba_modelos||[];
+  var positivas=lista.filter(function(u){return u.tipo!=='centrifuga';});
+  var centrifugas=lista.filter(function(u){return u.tipo==='centrifuga';}).sort(function(a,b){return (b.potenciaHp||0)-(a.potenciaHp||0);});
+  var porModelo={}, ordenModelos=[];
+  positivas.forEach(function(u){
+    var m=u.modelo||'—';
+    if(!porModelo[m]){ porModelo[m]=[]; ordenModelos.push(m); }
+    porModelo[m].push(u);
+  });
+  ordenModelos.sort(function(a,b){
+    var ia=modelos.indexOf(a); if(ia<0) ia=999;
+    var ib=modelos.indexOf(b); if(ib<0) ib=999;
+    return ia-ib||a.localeCompare(b);
+  });
+  var html='';
+  if(ordenModelos.length){
+    html+='<div style="font-size:11px;font-weight:800;color:#1a3c5e;margin:10px 0 4px">⚙️ Positivas</div>';
+    ordenModelos.forEach(function(m){
+      html+='<div style="font-size:10px;font-weight:700;color:#6b7280;margin:6px 0 4px">Modelo '+m+'</div>'
+        +porModelo[m].map(_bombaCardUnidadCalendario).join('');
+    });
+  }
+  if(centrifugas.length){
+    html+='<div style="font-size:11px;font-weight:800;color:#1a3c5e;margin:10px 0 4px">🌀 Centrífugas</div>'
+      +centrifugas.map(_bombaCardUnidadCalendario).join('');
+  }
+  return html;
+}
+
+// Calendario de Bombas, rediseñado a petición de Jorge (2026-12-07) en 3
+// secciones con título: 1) instaladas, agrupadas por semana de vencimiento
+// (ya no se listan aquí las posiciones vacías -- esas se gestionan en la
+// pestaña Posiciones); 2) unidades sin instalar ya mantenidas (disponibles);
+// 3) unidades sin instalar con mantenimiento pendiente -- estas 2 últimas sin
+// semana (no están corriendo en ninguna posición), solo agrupadas por tamaño.
+// El filtro de línea/estado (semáforo) de arriba solo aplica a la sección de
+// instaladas, que es la única donde esos conceptos tienen sentido.
 function renderBombasCalendarioLista(){
   var cont=document.getElementById('bombas-calendario-lista');
   if(!cont) return;
   _bombaPoblarFiltroLineas('calendario-filtro-linea');
   var esAdmin=currentUser.rol==='admin'||currentUser.rol==='super';
-  var todas=BOMBAS_POSICIONES.filter(function(p){return p.activo!==false;}).map(function(p){
+
+  var instaladas=BOMBAS_POSICIONES.filter(function(p){return p.activo!==false&&p.unidadActualId;}).map(function(p){
     var dias=_bombaDiasRestantes(p);
     return {p:p,dias:dias,orden:dias===null?-999999:dias};
   });
-  var lista=_bombaAplicarFiltros(todas,'calendario').sort(function(a,b){return a.orden-b.orden;});
-  if(!lista.length){
-    cont.innerHTML='<div class="card text-center" style="padding:32px;color:var(--txt3)"><div style="font-size:40px;margin-bottom:8px">📅</div><div style="font-weight:700">'+(todas.length?'Sin resultados con ese filtro':'Sin posiciones registradas')+'</div></div>';
+  instaladas=_bombaAplicarFiltros(instaladas,'calendario').sort(function(a,b){return a.orden-b.orden;});
+
+  var htmlInstaladas='';
+  if(instaladas.length){
+    var porClave={}, claves=[];
+    instaladas.forEach(function(it){
+      var p=it.p;
+      var inst=new Date(p.fechaInstalacionActual+'T00:00:00');
+      var vence=new Date(inst.getTime()+p.frecuenciaDias*86400000);
+      var anio=vence.getFullYear(), sem=getWeekNumber(vence);
+      var clave=anio+'-'+(sem<10?'0'+sem:sem);
+      if(!porClave[clave]){ porClave[clave]={anio:anio,sem:sem,items:[]}; claves.push(clave); }
+      porClave[clave].items.push(it);
+    });
+    claves.sort();
+    htmlInstaladas=claves.map(function(clave){
+      var g=porClave[clave];
+      return '<div style="font-size:12px;font-weight:800;color:#7c3aed;margin:12px 0 6px">📆 Semana '+g.sem+' / '+g.anio+'</div>'
+        +g.items.map(function(it){
+          var p=it.p;
+          var u=BOMBAS_UNIDADES.find(function(x){return x.id===p.unidadActualId;});
+          var sem2=_bombaSemaforo(it.dias,p.frecuenciaDias);
+          return '<div class="card" style="padding:12px;margin-bottom:8px;border-left:4px solid '+sem2.color+'">'
+            +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">'
+            +'<div><div style="font-weight:800;font-size:14px">'+p.nombre+'</div>'
+            +'<div style="font-size:12px;color:#6b7280">'+(p.linea||'')+(u?' · 🔧 '+u.id:'')+'</div>'
+            +(p.fechaInstalacionActual?'<div style="font-size:11px;color:#9ca3af;margin-top:1px">Instalada: '+p.fechaInstalacionActual+'</div>':'')
+            +'</div>'
+            +'<span style="font-size:12px;font-weight:700;color:'+sem2.color+';text-align:right;white-space:nowrap">'+sem2.txt+'</span>'
+            +'</div>'
+            +(esAdmin?'<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'
+              +'<button class="btn btn-outline btn-sm" style="width:auto;padding:5px 10px;color:#dc2626" onclick="retirarBombaDePosicion(\''+p.id+'\')">⬅️ Retirar bomba</button>'
+              +'</div>':'')
+            +'</div>';
+        }).join('');
+    }).join('');
+  }
+
+  var disponibles=BOMBAS_UNIDADES.filter(function(u){return u.activo!==false&&u.estado==='disponible';});
+  var pendientes=BOMBAS_UNIDADES.filter(function(u){return u.activo!==false&&u.estado==='pendiente_mtto';});
+
+  var htmlFinal=
+    (instaladas.length?'<div style="font-size:13px;font-weight:800;color:#1a3c5e;margin-bottom:4px">🟢 Instaladas</div>'+htmlInstaladas:'')
+    +(disponibles.length?'<div style="font-size:13px;font-weight:800;color:#16a34a;margin:18px 0 4px">🔵 Sin instalar · Ya mantenidas</div>'+_bombaOrdenUnidadesPorTamano(disponibles):'')
+    +(pendientes.length?'<div style="font-size:13px;font-weight:800;color:#d97706;margin:18px 0 4px">🟠 Sin instalar · Faltantes de mantenimiento</div>'+_bombaOrdenUnidadesPorTamano(pendientes):'');
+
+  if(!htmlFinal){
+    cont.innerHTML='<div class="card text-center" style="padding:32px;color:var(--txt3)"><div style="font-size:40px;margin-bottom:8px">📅</div><div style="font-weight:700">'+((BOMBAS_POSICIONES.length||BOMBAS_UNIDADES.length)?'Sin resultados con ese filtro':'Sin bombas registradas')+'</div></div>';
     return;
   }
-  cont.innerHTML=lista.map(function(it){
-    var p=it.p;
-    var u=p.unidadActualId?BOMBAS_UNIDADES.find(function(x){return x.id===p.unidadActualId;}):null;
-    var sem=_bombaSemaforo(it.dias,p.frecuenciaDias);
-    return '<div class="card" style="padding:12px;margin-bottom:8px;border-left:4px solid '+sem.color+'">'
-      +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">'
-      +'<div><div style="font-weight:800;font-size:14px">'+p.nombre+'</div>'
-      +'<div style="font-size:12px;color:#6b7280">'+(p.linea||'')+(u?' · 🔧 '+u.id:'')+'</div>'
-      +(p.fechaInstalacionActual?'<div style="font-size:11px;color:#9ca3af;margin-top:1px">Instalada: '+p.fechaInstalacionActual+'</div>':'')
-      +'</div>'
-      +'<span style="font-size:12px;font-weight:700;color:'+sem.color+';text-align:right;white-space:nowrap">'+sem.txt+'</span>'
-      +'</div>'
-      +(esAdmin?'<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'
-        +(u?'<button class="btn btn-outline btn-sm" style="width:auto;padding:5px 10px;color:#dc2626" onclick="retirarBombaDePosicion(\''+p.id+'\')">⬅️ Retirar bomba</button>'
-          :'<button class="btn btn-outline btn-sm" style="width:auto;padding:5px 10px" onclick="instalarBombaEnPosicion(\''+p.id+'\')">➕ Instalar bomba</button>')
-        +'</div>':'')
-      +'</div>';
-  }).join('');
+  cont.innerHTML=htmlFinal;
 }
 
 function instalarBombaEnPosicion(posicionId){
