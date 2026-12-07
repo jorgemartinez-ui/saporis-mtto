@@ -16101,6 +16101,17 @@ function syncSupabase(){
     // así que debe repintarse en cuanto este sync termine -- respetando la vista
     // real que esté abierta (menú/área/detalle/calendario), no siempre el menú.
     if(document.getElementById('screen-plan')&&document.getElementById('screen-plan').classList.contains('active')) _repintarPlanSegunVista();
+    // Mismo caso en Bombas (Unidades/Posiciones): el checklist rápido Motor/
+    // Reductor/Bomba y el botón "Historial" (ver _bombaCheckBadgesHTML/
+    // _bombaUltimaPM03Cerrada) dependen de que esta misma PM03_PLAN ya traiga
+    // unidadId -- faltaba este refresco, así que quien ya tenía la pantalla
+    // abierta cuando terminó este sync seguía viendo el checklist en blanco
+    // hasta salir y volver a entrar a la pestaña (bug reportado 2026-12-07:
+    // "sigue sin historial" aun con los datos ya correctos en Supabase).
+    if(document.getElementById('screen-bombas-unidades')&&document.getElementById('screen-bombas-unidades').classList.contains('active')){
+      if(!window._bombaTabActiva||window._bombaTabActiva==='unidades') renderBombasUnidadesLista();
+      else if(window._bombaTabActiva==='posiciones') renderBombasPosicionesLista();
+    }
     // Marca que ya llegó al menos una sincronización real de PM03 en esta
     // sesión — usado por el tablero de DOR (ver abajo) para no mostrar el KPI
     // "Avance PM" como 100% falso cuando en realidad todavía no se ha cargado.
