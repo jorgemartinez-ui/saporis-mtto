@@ -18305,50 +18305,66 @@ function _bombaGenerarUnaPM03(planId,linea,areaId,componente,descripcion,fechaDu
 // mantenimiento caiga en la fecha correcta y no se reinicie el ciclo completo).
 // Devuelve el id de la PM03 generada (o undefined si ya había una actividad activa).
 function _bombaCrearActividadPlanAlInstalar(pos){
-  // Antes: si ya existía la actividad de catálogo de Plan Mtto para esta
-  // posición (creada en la instalación anterior), la función completa se
-  // saltaba con un "return" temprano -- eso evitaba bien la duplicación del
-  // renglón de catálogo, pero de paso también se saltaba asegurar el
-  // protocolo y generar la PM03 de ESTA instalación, dejando el historial
-  // ligado a pm03Id vacío en cualquier reinstalación (bug reportado por
-  // Jorge 2026-12-07). Ahora solo la creación del renglón de catálogo es
-  // condicional; protocolo+PM03 se generan siempre, reusando el planId
-  // existente cuando ya había uno.
-  var existente=PLAN_ACTIVIDADES.find(function(p){return p.activo!==false&&p.linea===BOMBA_PLAN_LINEA&&p.componente===pos.nombre;});
+  // A petición de Jorge (2026-12-07): el catálogo/protocolo/PM03 de Plan Mtto
+  // de Bombas se identifica por el ID DE LA BOMBA ("Bomba <id>"), no por el
+  // nombre de la posición -- así la fila/calendario sigue a la bomba física
+  // aunque se mueva de posición, igual que ya hacía el botón "Detonar PM03"
+  // manual (mismo formato de equipoKey, para que ambos caminos compartan el
+  // mismo protocolo/catálogo de esa bomba). Antes (hasta v20261207h) esto vivía
+  // por nombre de posición: si ya existía la actividad de catálogo (creada en
+  // la instalación anterior), la función completa se saltaba con un "return"
+  // temprano -- eso evitaba la duplicación del renglón de catálogo, pero de
+  // paso también se saltaba asegurar el protocolo y generar la PM03 de ESTA
+  // instalación, dejando el historial ligado a pm03Id vacío en cualquier
+  // reinstalación (bug reportado por Jorge 2026-12-07). Ahora solo la creación
+  // del renglón de catálogo es condicional; protocolo+PM03 se generan siempre,
+  // reusando el planId existente cuando ya había uno para esta bomba.
+  var u=pos.unidadActualId?BOMBAS_UNIDADES.find(function(x){return x.id===pos.unidadActualId;}):null;
+  var equipoKey=u?('Bomba '+u.id):pos.nombre; // respaldo (no debería pasar aquí: siempre hay unidad recién instalada)
+  var desc='Mantenimiento de bomba — '+equipoKey;
+  var freqSem=Math.max(1,Math.round(pos.frecuenciaDias/7));
+  var existente=PLAN_ACTIVIDADES.find(function(p){return p.activo!==false&&p.linea===BOMBA_PLAN_LINEA&&p.componente===equipoKey;});
   var planId;
   if(existente){
     planId=existente.id;
+    // La frecuencia es de la posición (puede cambiar si la bomba se reinstala
+    // en una posición con otra frecuencia) -- se refresca en el catálogo.
+    if(existente.frecuencia_dias!==pos.frecuenciaDias){
+      existente.frecuencia_dias=pos.frecuenciaDias;existente.frecuencia_semanas=freqSem;
+      saveDB('plan_actividades',PLAN_ACTIVIDADES);
+      supaFetch('plan_actividades','PATCH',{frecuencia_dias:pos.frecuenciaDias,frecuencia_semanas:freqSem},'id=eq.'+planId).catch(function(){});
+    }
   } else {
-    _bombaAsegurarCatalogoPlanMtto(pos.nombre);
-    var freqSem=Math.max(1,Math.round(pos.frecuenciaDias/7));
-    var descCatalogo='Mantenimiento de bomba — '+pos.nombre;
+    _bombaAsegurarCatalogoPlanMtto(equipoKey);
     planId=genID('ACT');
-    var row={id:planId,area_id:BOMBA_PLAN_AREA,linea:BOMBA_PLAN_LINEA,componente:pos.nombre,descripcion:descCatalogo,
+    var row={id:planId,area_id:BOMBA_PLAN_AREA,linea:BOMBA_PLAN_LINEA,componente:equipoKey,descripcion:desc,
       tipo:'Reemplazo',frecuencia_semanas:freqSem,frecuencia_dias:pos.frecuenciaDias,protocolo:null,
       requiere_paro:false,activo:true,creado_ts:Date.now(),creado_por:currentUser.nombre};
     PLAN_ACTIVIDADES.push(row);
     saveDB('plan_actividades',PLAN_ACTIVIDADES);
     supaFetch('plan_actividades','POST',row,'').catch(function(){});
   }
-  var u=pos.unidadActualId?BOMBAS_UNIDADES.find(function(x){return x.id===pos.unidadActualId;}):null;
-  _bombaAsegurarProtocolo(pos.nombre,u?u.tipo:'positiva');
-  var desc='Mantenimiento de bomba — '+pos.nombre;
+  _bombaAsegurarProtocolo(equipoKey,u?u.tipo:'positiva');
   var fechaInicio=_parseFechaInput(pos.fechaInstalacionActual)||(function(){var d=new Date();d.setHours(0,0,0,0);return d;})();
   var fechaProxima=new Date(fechaInicio.getTime()+pos.frecuenciaDias*86400000);
-  var pm03Id=_bombaGenerarUnaPM03(planId,BOMBA_PLAN_LINEA,BOMBA_PLAN_AREA,pos.nombre,desc,fechaProxima,u?u.id:null);
+  var pm03Id=_bombaGenerarUnaPM03(planId,BOMBA_PLAN_LINEA,BOMBA_PLAN_AREA,equipoKey,desc,fechaProxima,u?u.id:null);
   var hoyMedianoche=new Date(); hoyMedianoche.setHours(0,0,0,0);
   if(fechaProxima<hoyMedianoche){
-    showAlert('⚠️ '+pos.nombre+': según la fecha de instalación capturada, ya tiene mantenimiento vencido — revísalo en PM03 (Plan Mtto → Bombas).','warning');
+    showAlert('⚠️ '+equipoKey+': según la fecha de instalación capturada, ya tiene mantenimiento vencido — revísalo en PM03 (Plan Mtto → Bombas).','warning');
   }
   return pm03Id;
 }
 
-// Al retirar una bomba: se cancela (desactiva) la actividad de Plan Mtto de esa
-// posición con el mismo mecanismo seguro ya usado en toda la app (conserva PM03
-// ya cerradas, solo cancela las futuras no ejecutadas) -- cuando entre la
-// siguiente bomba se genera una actividad nueva, con su propia fecha de arranque.
-function _bombaCancelarActividadPlanAlRetirar(pos){
-  var planes=PLAN_ACTIVIDADES.filter(function(p){return p.activo!==false&&p.linea===BOMBA_PLAN_LINEA&&p.componente===pos.nombre;});
+// Al retirar una bomba: se cancela (desactiva) la actividad de Plan Mtto de
+// ESA BOMBA (no de la posición -- ver nota en _bombaCrearActividadPlanAlInstalar)
+// con el mismo mecanismo seguro ya usado en toda la app (conserva PM03 ya
+// cerradas, solo cancela las futuras no ejecutadas) -- cuando se reinstale (en
+// esta posición o en otra) se genera una actividad nueva, con su propia fecha
+// de arranque. Recibe "u" ya resuelta porque para cuando se llama, pos.unidadActualId
+// ya se limpió.
+function _bombaCancelarActividadPlanAlRetirar(pos,u){
+  var equipoKey=u?('Bomba '+u.id):pos.nombre;
+  var planes=PLAN_ACTIVIDADES.filter(function(p){return p.activo!==false&&p.linea===BOMBA_PLAN_LINEA&&p.componente===equipoKey;});
   planes.forEach(function(p){ _eliminarActividadPlanCore(p.id); });
 }
 
@@ -18689,7 +18705,7 @@ function retirarBombaDePosicion(posicionId){
   saveDB('bombas_unidades',BOMBAS_UNIDADES);
   saveDB('bombas_posiciones',BOMBAS_POSICIONES);
   supaFetch('bombas_posiciones','PATCH',{unidad_actual_id:null,fecha_instalacion_actual:null},'id=eq.'+posicionId).catch(function(){});
-  _bombaCancelarActividadPlanAlRetirar(pos);
+  _bombaCancelarActividadPlanAlRetirar(pos,u);
 
   showAlert('✅ Bomba retirada. Se generó la '+idPM3+' para su mantenimiento.');
   renderBombasPosicionesLista();
