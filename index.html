@@ -153,6 +153,11 @@ textarea.form-control{min-height:80px;resize:vertical}
 .alert-error{background:var(--rj);color:#fff}
 .alert-warning{background:var(--am2);color:#fff}
 .alert-info{background:var(--mo);color:#fff}
+/* Aviso fijo de cambios pendientes de subir -- a diferencia de .alert, NO se
+   oculta solo: se queda visible mientras haya algo en la cola de reintento
+   (ver _retryActualizarBanner en app.js), y desaparece solo cuando ya subió
+   todo. A petición de Jorge (2026-12-07). */
+#retry-pendientes-banner{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:99999;padding:10px 18px;border-radius:var(--rsm);font-size:13px;font-weight:700;box-shadow:0 4px 20px rgba(0,0,0,.25);text-align:center;background:var(--am2);color:#fff;max-width:92vw}
 /* CHECKLIST */
 .chk-btn{width:100%;border:2px solid var(--gr4);border-radius:var(--rsm);padding:14px 16px;cursor:pointer;font-size:14px;font-family:'Nunito',sans-serif;font-weight:700;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;background:#fff;transition:all .2s}
 .chk-btn.no_aplica{background:#607D8B!important;border-color:#455A64!important;color:#fff!important}
@@ -236,7 +241,7 @@ tr:nth-child(even) td{background:#F8FAFC}
 </script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-<script src="app.js?v=20261207i" defer></script>
+<script src="app.js?v=20261208a" defer></script>
 
 <style id="lup-css">
 .lup-doc{background:#fff;border:2px solid #1a3c5e;border-radius:10px;overflow:hidden;margin:12px;font-family:Arial,sans-serif}
@@ -295,6 +300,7 @@ tr:nth-child(even) td{background:#F8FAFC}
 </head>
 <body>
 <div id="global-alert" class="alert hidden"></div>
+<div id="retry-pendientes-banner" class="hidden"></div>
 
 <!-- ===== LOGIN ===== -->
 <div id="screen-login" class="screen active">

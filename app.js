@@ -439,10 +439,13 @@ function showAlert(msg,tipo='success'){
 // consola para poder depurar. A petición de Jorge.
 function showErrorConexion(detalleTecnico){
   if(detalleTecnico) console.error('Error de conexión:',detalleTecnico);
-  // A petición de Jorge: aclarar que lo capturado NO se perdió (sigue en este
-  // dispositivo), solo no llegó todavía al servidor -- antes el mensaje no
-  // dejaba claro si el dato se había perdido o no.
-  showAlert('⚠️ No se pudo guardar en el servidor (se quedó solo en este dispositivo, se reintentará solo). Si el problema persiste, cierra e inicia sesión.','error');
+  // A petición de Jorge (2026-12-07): ya no se sugiere "cierra e inicia
+  // sesión" -- eso no ayudaba (el dato no se perdía por cerrar sesión, y
+  // tampoco se arreglaba solo con eso). Ahora sí hay una cola de reintento de
+  // verdad detrás de esto (ver _retryGenericaEncolar), así que el mensaje
+  // apunta al aviso fijo de abajo en vez de sugerir una acción que no resuelve
+  // nada.
+  showAlert('⚠️ No se pudo guardar en el servidor (se quedó solo en este dispositivo). Se subirá solo en cuanto regrese el internet.','error');
 }
 function cerrarModal(id){document.getElementById(id).classList.add('hidden');}
 function showModal(id){document.getElementById(id).classList.remove('hidden');}
@@ -6696,7 +6699,9 @@ function _supaUsandoTokenReal(){
   return !!(supaSession&&supaSession.access_token&&supaSession.expires_at&&supaSession.expires_at>Date.now()+30000);
 }
 
-function supaFetch(t,m,b,p){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usandoToken=_supaUsandoTokenReal();var headers={'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':'application/json','Accept':'application/json'};if(m==='POST')headers['Prefer']='resolution=merge-duplicates,return=representation';var o={method:m||'GET',headers:headers};if(b)o.body=JSON.stringify(b);return fetch(url,o).then(function(r){
+function supaFetch(t,m,b,p){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usandoToken=_supaUsandoTokenReal();var headers={'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':'application/json','Accept':'application/json'};if(m==='POST')headers['Prefer']='resolution=merge-duplicates,return=representation';var o={method:m||'GET',headers:headers};if(b)o.body=JSON.stringify(b);
+  var _esEscritura=(m==='POST'||m==='PATCH'||m==='DELETE');
+  var _resultado=fetch(url,o).then(function(r){
   if(r.status===401&&usandoToken){
     // El token real fallo (vencido/revocado) -- reintenta una vez con la llave
     // publica, igual que funcionaba antes de la Fase C. Mientras RLS siga
@@ -6708,7 +6713,21 @@ function supaFetch(t,m,b,p){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usan
     return fetch(url,o2).then(function(r2){return _supaFetchHandleResponse(r2,t);});
   }
   return _supaFetchHandleResponse(r,t);
-}).catch(function(e){console.error('supaFetch catch:',e);return null;});}
+  }).catch(function(e){console.error('supaFetch catch:',e);return null;});
+  // Cola de reintento genérica: cualquier escritura (POST/PATCH/DELETE) que
+  // falle -- sea por error de red o por respuesta no-ok -- queda pendiente en
+  // este dispositivo y se reintenta sola al recuperar señal, en vez de
+  // perderse en silencio (a petición de Jorge 2026-12-07, tras el caso de
+  // Ángel Muratalla). No afecta el valor que recibe quien llamó a supaFetch:
+  // sigue resolviendo null en la falla, igual que siempre.
+  if(_esEscritura){
+    return _resultado.then(function(resultado){
+      if(resultado===null) _retryGenericaEncolar(t,m,b,p);
+      return resultado;
+    });
+  }
+  return _resultado;
+}
 // Descarga TODAS las filas de una tabla en bloques (offset/limit) en vez de un
 // solo GET con limit=999999 -- una tabla ya grande (ej. pm03_plan con miles de
 // filas tras cargar un plan completo por SQL, como las 132 PM03 de Lámpara UV
@@ -6793,8 +6812,68 @@ function _supaUpsertHandleResponse(t,r){
   return r.json();
 }
 
-
-
+// ================================================================
+// COLA DE REINTENTO GENÉRICA — a petición de Jorge (2026-12-07), tras el caso
+// de Ángel Muratalla: un pre-cierre de OT que no llegó a Supabase por falta de
+// señal se perdía en silencio, sin ningún rastro ni reintento, y el aviso que
+// sí salía ("cierra e inicia sesión") no ayudaba en nada. Esta cola cubre
+// CUALQUIER escritura (POST/PATCH/DELETE) que pase por supaFetch y falle --
+// la mayoría de los guardados de la app, salvo los que ya tenían su propia
+// cola dedicada desde antes (saveOrdenSupa/savePM03Supa/syncChecklistSupa/
+// syncInspeccionTurnoSupa/syncAguaSupa, vía supa_retry_queue +
+// reintentarOrdenesSync -- esos NO se duplican aquí). El dato nunca se pierde:
+// el estado local ya quedó actualizado al momento (igual que siempre en esta
+// app), solo falta que el servidor se entere; esta cola se encarga de
+// avisarle en cuanto pueda.
+var RETRY_GENERICA = loadDB('supa_retry_generic', []);
+function _retryGenericaEncolar(t,m,b,p){
+  // Dedup por tabla+método+filtro: si ya había algo pendiente para esta misma
+  // fila/operación, se reemplaza por el intento más reciente (cuerpo más
+  // actualizado) en vez de apilar copias viejas que ya no aplican.
+  var clave=t+'|'+m+'|'+(p||'');
+  var existente=RETRY_GENERICA.find(function(x){return x.clave===clave;});
+  if(existente){ existente.b=b;existente.ts=Date.now();existente.intentos=(existente.intentos||0)+1; }
+  else RETRY_GENERICA.push({clave:clave,t:t,m:m,b:b,p:p,ts:Date.now(),intentos:1});
+  saveDB('supa_retry_generic',RETRY_GENERICA);
+  _retryActualizarBanner();
+}
+var _retryGenericaFlushEnCurso=false;
+function _retryGenericaFlush(){
+  if(_retryGenericaFlushEnCurso||!RETRY_GENERICA.length) return;
+  _retryGenericaFlushEnCurso=true;
+  var pendientes=RETRY_GENERICA.slice();
+  RETRY_GENERICA=[];
+  saveDB('supa_retry_generic',RETRY_GENERICA);
+  (function siguiente(i){
+    if(i>=pendientes.length){ _retryGenericaFlushEnCurso=false; _retryActualizarBanner(); return; }
+    var it=pendientes[i];
+    // Si vuelve a fallar, supaFetch la vuelve a encolar sola (mismo mecanismo
+    // de siempre) -- no hace falta reintentar aquí el reintento.
+    supaFetch(it.t,it.m,it.b,it.p).then(function(){ siguiente(i+1); });
+  })(0);
+}
+// Dispara en cuanto el navegador detecta que regresó la señal, además del
+// respaldo cada 20s (por si ese evento no es confiable en algún navegador
+// móvil) -- también reintenta la cola específica de OT/PM03/checklists.
+window.addEventListener('online', function(){ _retryGenericaFlush(); if(typeof reintentarOrdenesSync==='function') reintentarOrdenesSync(); });
+setInterval(_retryGenericaFlush, 20000);
+// El aviso fijo refleja las 2 colas juntas (ésta + supa_retry_queue, la de
+// antes) -- se recalcula solo cada pocos segundos en vez de engancharse a
+// cada punto donde supa_retry_queue se modifica (son varios, desde antes de
+// hoy), así no hace falta tocar esos puntos uno por uno.
+function _retryActualizarBanner(){
+  var el=document.getElementById('retry-pendientes-banner');
+  if(!el) return;
+  var n=(loadDB('supa_retry_queue',[])||[]).length+(RETRY_GENERICA||[]).length;
+  if(n>0){
+    el.textContent='⚠️ '+n+(n===1?' cambio pendiente':' cambios pendientes')+' de subir al servidor — reintentando solo…';
+    el.classList.remove('hidden');
+  } else {
+    el.classList.add('hidden');
+  }
+}
+setInterval(_retryActualizarBanner, 5000);
+_retryActualizarBanner();
 
 // ================================================================
 // LIMPIEZA AUTOMÁTICA DE FOTOS — 7 días después del cierre
@@ -10156,6 +10235,9 @@ function aprobarCierre(id){
     cerrada_por: o.cerradaPor,
     aprobado_por: o.aprobadoPor
   });
+  // Mismo motivo que en confirmarPreCierre: saveOrdenSupa sí tiene cola de
+  // reintento si falla por conexión, supabaseStatePatch no.
+  saveOrdenSupa(o);
   showAlert('✅ Anormalidad aprobada y cerrada');
   showDetalle(id);
 }
@@ -10348,6 +10430,9 @@ function confirmarRechazo(id){
     rechazado_por: o.rechazadoPor,
     motivo_rechazo: o.motivoRechazo
   });
+  // Mismo motivo que en confirmarPreCierre: saveOrdenSupa sí tiene cola de
+  // reintento si falla por conexión, supabaseStatePatch no.
+  saveOrdenSupa(o);
 
   var modal = document.getElementById('modal-rechazo');
   if(modal) modal.remove();
@@ -15444,6 +15529,11 @@ function _syncSubEvaluar(claveGrupo){
 // Mientras no haya confirmación de la sincronización DE ESTA sesión, siempre se
 // avisa (cargando o, si falla, sin conexión), aunque haya algo cacheado.
 function mostrarEstadoCargaSiAplica(cont,clave){
+  // A petición de Jorge (2026-12-07): si ya aceptó trabajar sin internet (ver
+  // _aceptarModoOffline), ninguna pantalla se queda bloqueada por esto --
+  // sigue con los últimos datos que ya tiene guardados, aquí y en cualquier
+  // otra pantalla, hasta la siguiente vez que abra la app.
+  if(window._modoOfflineAceptado) return false;
   var est=SYNC_ESTADO[clave];
   if(est&&est.estado==='ok') return false;
   if(est&&est.estado==='error'){
@@ -15451,13 +15541,28 @@ function mostrarEstadoCargaSiAplica(cont,clave){
       +'<div style="font-size:32px;margin-bottom:10px">⚠️</div>'
       +'<div style="font-weight:700;color:#b91c1c;margin-bottom:6px">Sin conexión</div>'
       +'<div style="font-size:13px;color:#6b7280;margin-bottom:18px">No se pudo cargar la información. Revisa tu internet.</div>'
+      +'<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">'
       +'<button class="btn btn-primary" onclick="reintentarCargaPantalla(\''+clave+'\')">🔄 Reintentar</button>'
+      +'<button class="btn btn-outline" onclick="_aceptarModoOffline(\''+clave+'\')">📴 Continuar sin internet</button>'
+      +'</div>'
       +'</div>';
     return true;
   }
   cont.innerHTML='<div class="card" style="text-align:center;padding:36px 16px;color:#6b7280">'
     +'<div style="font-size:28px;margin-bottom:10px">⏳</div>Cargando información…</div>';
   return true;
+}
+// A petición de Jorge: si de plano no hay forma de conectar, que la app no se
+// quede bloqueada -- sigue funcionando con los últimos datos guardados en el
+// dispositivo, en TODAS las pantallas (no solo en la que se dio clic), hasta
+// que cierre y vuelva a abrir la app (ahí se vuelve a preguntar, mismo
+// criterio que ya usa SYNC_ESTADO para no confiar en datos viejos sin avisar).
+// Lo que sí se sigue subiendo solo en cuanto regrese la señal es lo que ya
+// haya guardado mientras tanto (ver _retryGenericaEncolar / supa_retry_queue).
+function _aceptarModoOffline(clave){
+  window._modoOfflineAceptado=true;
+  showAlert('📴 Trabajando sin internet — se subirá todo solo en cuanto regrese la señal.','warning');
+  _syncPantallaRerenderSiVisible(clave);
 }
 
 function syncSupabase(){
@@ -22292,6 +22397,14 @@ function confirmarPreCierre(){
     motivo_rechazo: null,
     rechazado_por: null
   });
+  // También por saveOrdenSupa (no solo supabaseStatePatch): ésta manda el
+  // registro completo Y, si falla por falta de conexión, SÍ queda en la cola
+  // de reintento (supa_retry_queue / reintentarOrdenesSync, ya activa cada 5
+  // min) -- supabaseStatePatch por sí sola no tenía ningún reintento, así que
+  // un pre-cierre dado sin señal se perdía en silencio y regresaba a "abierta"
+  // en el siguiente sync, sin dejar rastro de rechazo (reportado por Jorge
+  // 2026-12-07 — caso de Ángel Muratalla).
+  saveOrdenSupa(o);
   // Notificar al usuario que levantó la OT
   if(o.levantadoId){
     crearNotificacion(
@@ -22327,6 +22440,9 @@ function aprobarCierre(id){
     cerrada_por: o.cerradaPor,
     aprobado_por: o.aprobadoPor
   });
+  // Mismo motivo que en confirmarPreCierre: saveOrdenSupa sí tiene cola de
+  // reintento si falla por conexión, supabaseStatePatch no.
+  saveOrdenSupa(o);
   showAlert('✅ Anormalidad aprobada y cerrada');
   showDetalle(id);
 }
@@ -22520,6 +22636,9 @@ function confirmarRechazo(id){
     rechazado_por: o.rechazadoPor,
     motivo_rechazo: o.motivoRechazo
   });
+  // Mismo motivo que en confirmarPreCierre: saveOrdenSupa sí tiene cola de
+  // reintento si falla por conexión, supabaseStatePatch no.
+  saveOrdenSupa(o);
 
   var modal = document.getElementById('modal-rechazo');
   if(modal) modal.remove();
@@ -22759,26 +22878,19 @@ function guardarRessueltaTemporalmente(){
 // Más confiable que upsert completo para cambios de estado
 // ================================================================
 function supabaseStatePatch(id, fields){
-  return fetch(SUPA_URL+'/rest/v1/ordenes?id=eq.'+id, {
-    method: 'PATCH',
-    headers: {
-      'apikey': SUPA_KEY,
-      'Authorization': supaAuthHeader(),
-      'Content-Type': 'application/json',
-      'Prefer': 'return=minimal'
-    },
-    body: JSON.stringify(fields)
-  }).then(function(r){
-    if(!r.ok){
-      return r.text().then(function(txt){
-        console.error('supabaseStatePatch FAIL ['+id+']: '+txt);
-        showErrorConexion(txt);
-      });
+  // Antes hacía su propio fetch() crudo, sin la cola de reintento genérica ni
+  // el fallback de token 401 que ya tiene supaFetch -- un cambio de estado de
+  // OT (pre-cierre/aprobar/rechazar/asignar/etc., ~15 usos) que fallara por
+  // falta de conexión se perdía en silencio, sin quedar pendiente de subir en
+  // ningún lado (reportado por Jorge 2026-12-07, caso Ángel Muratalla). Ahora
+  // delega en supaFetch, que sí encola y reintenta solo al recuperar señal.
+  return supaFetch('ordenes','PATCH',fields,'id=eq.'+id).then(function(resultado){
+    if(resultado===null){
+      console.error('supabaseStatePatch FAIL ['+id+']');
+      showErrorConexion();
     } else {
       console.log('supabaseStatePatch OK: '+id+' → '+JSON.stringify(fields).substring(0,60));
     }
-  }).catch(function(e){
-    console.error('supabaseStatePatch CATCH:', e.message);
   });
 }
 
@@ -26202,12 +26314,14 @@ function _renderPM02Asignar(){
     +'<button onclick="showPM02EnEspera()" style="padding:6px 12px;background:#374151;color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer">⏸️ En Espera Prio C</button>'
     +'</div>'
     +'</div>'
-    +'<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">'
+    +'<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:stretch;margin-bottom:12px">'
     +'<div id="pm02-resumen-asignar" style="flex:1;min-width:280px"></div>'
-    +'<div id="pm02-ritmo" style="flex:1;min-width:280px"></div>'
-    +'</div>';
+    +'<div id="pm02-cumplimiento-asignar" style="flex:1;min-width:280px"></div>'
+    +'</div>'
+    +'<div id="pm02-ritmo"></div>';
   renderRitmoPM02();
   renderResumenPM02Asignar();
+  renderCumplimientoPM02Asignar();
 
   // Panel carga técnicos
   var panelCarga='';
@@ -34346,8 +34460,11 @@ function renderRitmoPM02(){
   });
 
   var hoy=new Date();
+  // 20 semanas (antes 8) -- a petición de Jorge (2026-12-08), para aprovechar
+  // el espacio que le queda a esta gráfica ahora que ocupa el ancho completo.
+  var N_SEMANAS_RITMO=20;
   var weeksWin=[];
-  for(var i=7;i>=0;i--){
+  for(var i=N_SEMANAS_RITMO-1;i>=0;i--){
     weeksWin.push(wk(hoy.getTime()-i*7*86400000));
   }
 
@@ -34366,30 +34483,41 @@ function renderRitmoPM02(){
   var maxV=Math.max.apply(null, barras.map(function(b){return Math.max(b.lev,b.cer);}))||1;
 
   var barsHtml=barras.map(function(b){
+    // La barra de "Prom." se dibuja más ancha y con una cajita resaltada
+    // detrás (a petición de Jorge), para que destaque sobre las semanales --
+    // además ahora sí muestra su número encima (antes solo salía en el title,
+    // o sea nada más al pasar el mouse).
+    var anchoBar=b.esProm?20:12;
     var hL=Math.round((b.lev/maxV)*90), hC=Math.round((b.cer/maxV)*90);
     var levTxt=b.esProm?b.lev.toFixed(1):b.lev;
     var cerTxt=b.esProm?b.cer.toFixed(1):b.cer;
-    return '<div style="display:flex;flex-direction:column;align-items:center;flex:1'+(b.esProm?';border-left:1px dashed #d1d5db;padding-left:6px;margin-left:2px':'')+'">'
+    var numsProm=b.esProm?('<div style="display:flex;gap:3px;font-size:9px;font-weight:800;margin-bottom:2px">'
+      +'<span style="color:#7c3aed;width:'+anchoBar+'px;text-align:center">'+levTxt+'</span>'
+      +'<span style="color:#16a34a;width:'+anchoBar+'px;text-align:center">'+cerTxt+'</span>'
+      +'</div>'):'';
+    return '<div style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;flex:'+(b.esProm?'0 0 auto':'1')+(b.esProm?';background:#f5f3ff;border-radius:8px 8px 0 0;padding:6px 8px 0;margin-left:6px':'')+'">'
+      +numsProm
       +'<div style="display:flex;align-items:flex-end;gap:3px;height:90px">'
-      +'<div style="width:12px;background:#7c3aed;border-radius:3px 3px 0 0;height:'+Math.max(hL,1)+'px" title="Levantadas: '+levTxt+'"></div>'
-      +'<div style="width:12px;background:#16a34a;border-radius:3px 3px 0 0;height:'+Math.max(hC,1)+'px" title="Cerradas: '+cerTxt+'"></div>'
+      +'<div style="width:'+anchoBar+'px;background:#7c3aed;border-radius:3px 3px 0 0;height:'+Math.max(hL,1)+'px" title="Levantadas: '+levTxt+'"></div>'
+      +'<div style="width:'+anchoBar+'px;background:#16a34a;border-radius:3px 3px 0 0;height:'+Math.max(hC,1)+'px" title="Cerradas: '+cerTxt+'"></div>'
       +'</div>'
-      +'<div style="font-size:9px;color:'+(b.esProm?'#7c3aed':'#9ca3af')+';font-weight:'+(b.esProm?'800':'400')+';margin-top:4px;white-space:nowrap">'+b.label+'</div>'
+      +'<div style="font-size:'+(b.esProm?'11px':'9px')+';color:'+(b.esProm?'#7c3aed':'#9ca3af')+';font-weight:'+(b.esProm?'800':'400')+';margin-top:4px;white-space:nowrap">'+b.label+'</div>'
       +'</div>';
   }).join('');
 
-  // Diagnóstico: últimas 8 semanas, levantadas vs cerradas
-  var sum8Lev=weeksWin.reduce(function(a,w){return a+(levMap[w.key]||0);},0);
-  var sum8Cer=weeksWin.reduce(function(a,w){return a+(cerMap[w.key]||0);},0);
-  var diffRitmo=sum8Lev-sum8Cer;
+  // Diagnóstico: ventana de weeksWin (20 semanas), levantadas vs cerradas
+  var sumVentLev=weeksWin.reduce(function(a,w){return a+(levMap[w.key]||0);},0);
+  var sumVentCer=weeksWin.reduce(function(a,w){return a+(cerMap[w.key]||0);},0);
+  var diffRitmo=sumVentLev-sumVentCer;
+  var txtSemanas='últimas '+weeksWin.length+' semanas';
   var msg,msgBg,msgCol;
-  if(diffRitmo>2){ msg='📈 Se está levantando más de lo que se cierra — '+diffRitmo+' de diferencia en las últimas 8 semanas. Conviene avanzar más rápido.'; msgBg='#fef3c7'; msgCol='#92400e'; }
+  if(diffRitmo>2){ msg='📈 Se está levantando más de lo que se cierra — '+diffRitmo+' de diferencia en las '+txtSemanas+'. Conviene avanzar más rápido.'; msgBg='#fef3c7'; msgCol='#92400e'; }
   else if(diffRitmo<-2){ msg='📉 Se está cerrando más de lo que se levanta — se va reduciendo el pendiente ('+Math.abs(diffRitmo)+' de diferencia).'; msgBg='#dcfce7'; msgCol='#166534'; }
-  else { msg='✅ El cierre va al parejo de lo que se levanta (diferencia de '+diffRitmo+' en 8 semanas).'; msgBg='#e0f2fe'; msgCol='#075985'; }
+  else { msg='✅ El cierre va al parejo de lo que se levanta (diferencia de '+diffRitmo+' en '+weeksWin.length+' semanas).'; msgBg='#e0f2fe'; msgCol='#075985'; }
 
   cont.innerHTML='<div style="background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:14px;margin-bottom:12px">'
     +'<div style="font-size:13px;font-weight:800;color:#1a3c5e;margin-bottom:2px">⚖️ Ritmo PM02 — Levantadas vs Cerradas</div>'
-    +'<div style="font-size:11px;color:#6b7280;margin-bottom:10px">Últimas 8 semanas + promedio general desde '+fmtDate(primerTs)+' · Cerradas incluye enviadas a pre-cierre</div>'
+    +'<div style="font-size:11px;color:#6b7280;margin-bottom:10px">'+txtSemanas.charAt(0).toUpperCase()+txtSemanas.slice(1)+' + promedio general desde '+fmtDate(primerTs)+' · Cerradas incluye enviadas a pre-cierre</div>'
     +'<div style="display:flex;gap:4px;margin-bottom:8px;overflow-x:auto">'+barsHtml+'</div>'
     +'<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#374151;margin-bottom:10px">'
     +'<div style="display:flex;align-items:center;gap:4px"><div style="width:12px;height:12px;background:#7c3aed;border-radius:3px"></div>Levantadas (otras áreas)</div>'
@@ -34464,6 +34592,91 @@ function renderResumenPM02Asignar(){
     +'</div>';
 }
 // ── FIN RESUMEN PM02 ASIGNAR ──────────────────────────────────────
+
+// Tarjeta propia de "Cumplimiento PM" para esta pantalla — a petición de
+// Jorge (2026-12-08), para aprovechar el espacio de arriba a la derecha.
+// Es una copia aislada del mismo cálculo que ya usa updatePendChart() (Mis
+// Pendientes) — mismos números (PM01-04 del año a la fecha, sin filtrar por
+// técnico/semana) pero con sus propios elementos (canvas y textos propios),
+// para no tocar el widget compartido #pend-chart-wrap que usan varias otras
+// pantallas de este mismo lienzo (Mis Pendientes, Por Validar, Por
+// Conciliar, Consulta Asignadas, En Espera) y así no arriesgar romper
+// ninguna de ellas.
+function renderCumplimientoPM02Asignar(){
+  var cont=document.getElementById('pm02-cumplimiento-asignar');
+  if(!cont) return;
+
+  var año=currentYear();
+  var r=currentUser.rol;
+
+  var pm03Anual=PM03_PLAN.filter(function(p){
+    if(p.esInspeccion) return false;
+    if(p.año!==año) return false;
+    if(p.estado==='reprogramada') return false;
+    if(año===currentYear()&&p.semana>currentWeek()) return false;
+    if(r==='tecnico'&&p.tecnicoId!==currentUser.id&&p.responsableAreaId!==currentUser.id) return false;
+    return true;
+  });
+  var otsAnual=ORDENES.filter(function(o){
+    if(o.tipo!=='PM02'&&o.tipo!=='PM04') return false;
+    if((o.año||currentYear())!==año) return false;
+    if(año===currentYear()&&o.semana>currentWeek()) return false;
+    if(r==='tecnico'&&o.tecnicoAsignado!==currentUser.id) return false;
+    return true;
+  });
+  var allItems=pm03Anual.concat(otsAnual);
+
+  if(!allItems.length){ cont.innerHTML=''; return; }
+
+  var total=allItems.length;
+  var cerradas=allItems.filter(function(p){return (p.estado||'')==='cerrada';}).length;
+  var preCierre=allItems.filter(function(p){return p.estado==='pre_cierre';}).length;
+  var abiertas=total-cerradas-preCierre;
+  var pct=total>0?Math.round((cerradas/total)*100):0;
+
+  var itemsSemana=allItems.filter(function(p){return p.semana===currentWeek();});
+  var totalSem=itemsSemana.length;
+  var cerradasSem=itemsSemana.filter(function(p){return (p.estado||'')==='cerrada';}).length;
+  var pctSem=totalSem>0?Math.round((cerradasSem/totalSem)*100):0;
+  var colorSem=pctSem<=50?'#E53935':pctSem<=80?'#FFB300':'#43A047';
+
+  var color=pct<=50?'#E53935':pct<=80?'#FFB300':'#43A047';
+  var emoji=pct>80?'👏':'';
+
+  cont.innerHTML='<div style="background:#fff;border-radius:16px;padding:14px;box-shadow:0 2px 12px rgba(0,0,0,.08);height:100%;box-sizing:border-box">'
+    +'<div style="font-size:13px;font-weight:700;color:#3D2F8F;margin-bottom:10px">📊 Cumplimiento PM</div>'
+    +'<div style="display:flex;align-items:center;gap:16px">'
+    +'<div style="position:relative;width:110px;height:110px;flex-shrink:0">'
+    +'<canvas id="chart-pm02asig-cumpl" width="110" height="110"></canvas>'
+    +'<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center">'
+    +'<div style="font-size:18px;font-weight:900;line-height:1;color:'+color+'">'+pct+'%</div>'
+    +'<div style="font-size:20px">'+emoji+'</div>'
+    +'</div></div>'
+    +'<div style="font-size:12px;line-height:1.8">'
+    +'<div>📋 Total de PM ('+año+'): <b>'+total+'</b></div>'
+    +'<div style="color:#43A047">✅ Cerradas: <b>'+cerradas+'</b></div>'
+    +'<div style="color:#E53935">🔴 Abiertas: <b>'+abiertas+'</b></div>'
+    +'<div style="color:#7c3aed">⏳ Pre-cierre: <b>'+preCierre+'</b></div>'
+    +'<div style="color:'+color+';font-weight:800;font-size:14px;margin-top:4px">Cumplimiento: '+pct+'%</div>'
+    +'<div style="color:'+colorSem+';font-weight:800;font-size:13px;margin-top:2px">Cumplimiento a la semana: '+pctSem+'%'+(totalSem?'':' (sin PM esta semana)')+'</div>'
+    +'</div></div></div>';
+
+  var canvas=document.getElementById('chart-pm02asig-cumpl');
+  if(!canvas) return;
+  var ctx=canvas.getContext('2d');
+  var W=canvas.width,H=canvas.height;
+  ctx.clearRect(0,0,W,H);
+  var cx=W/2,cy=H/2,rad=Math.min(W,H)/2-6,thickness=18;
+  ctx.beginPath();ctx.arc(cx,cy,rad,0,Math.PI*2);
+  ctx.strokeStyle='#ECEFF1';ctx.lineWidth=thickness;ctx.stroke();
+  if(pct>0){
+    var startAngle=-Math.PI/2;
+    var endAngle=startAngle+(pct/100)*Math.PI*2;
+    ctx.beginPath();ctx.arc(cx,cy,rad,startAngle,endAngle);
+    ctx.strokeStyle=color;ctx.lineWidth=thickness;
+    ctx.lineCap='round';ctx.stroke();
+  }
+}
 
 // ================================================================
 // ELIMINAR ORDEN PROPIA
