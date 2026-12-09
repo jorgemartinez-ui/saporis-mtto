@@ -629,7 +629,11 @@ function doLogin(){
     // syncSupabase espera a que termine el intento de token real (exito o no) --
     // antes corria en paralelo con un setTimeout fijo y casi siempre le ganaba
     // la carrera al login real, dejando todo en la llave publica (bloqueada por RLS).
-    supaAuthLogin(SUPER_AUTH_EMAIL,SUPER_AUTH_PWD).then(function(sess){if(sess)_supaAuthStartAutoRefresh();syncSupabase();});
+    supaAuthLogin(SUPER_AUTH_EMAIL,SUPER_AUTH_PWD).then(function(sess){
+      if(sess) _supaAuthStartAutoRefresh();
+      else _supaAuthReintentarEnSegundoPlano(function(){return supaAuthLogin(SUPER_AUTH_EMAIL,SUPER_AUTH_PWD);});
+      syncSupabase();
+    });
     _initScrollListeners();return;
   }
   const found=USERS.find(x=>x.username.toLowerCase()===u&&x.password===p&&x.rol!=='super');
@@ -641,7 +645,11 @@ function doLogin(){
   // Sesion real de Supabase Auth en segundo plano (no bloquea el login si falla).
   // syncSupabase espera a que esto termine (exito o no) para no usar la llave
   // publica por una condicion de carrera con RLS ya activo.
-  supaAuthLogin(found.email,p).then(function(sess){if(sess)_supaAuthStartAutoRefresh();syncSupabase();});
+  supaAuthLogin(found.email,p).then(function(sess){
+    if(sess) _supaAuthStartAutoRefresh();
+    else _supaAuthReintentarEnSegundoPlano(function(){return supaAuthLogin(found.email,p);});
+    syncSupabase();
+  });
   _initScrollListeners();
 }
 document.getElementById('inp-pass').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
@@ -5573,7 +5581,11 @@ function _bootstrapUsuariosSiFalta(){
       // syncSupabase espera a que esto termine para no usar la llave publica por
       // una condicion de carrera con RLS ya activo (antes corria en paralelo con
       // un setTimeout fijo y casi siempre le ganaba la carrera al refresh real).
-      supaAuthRefresh().then(function(sess){if(sess)_supaAuthStartAutoRefresh();syncSupabase();});
+      supaAuthRefresh().then(function(sess){
+        if(sess) _supaAuthStartAutoRefresh();
+        else _supaAuthReintentarEnSegundoPlano(supaAuthRefresh);
+        syncSupabase();
+      });
     }
     else{showScreen('screen-login');setTimeout(syncSupabase,800);}
   }catch(e){console.error('Init:',e);showScreen('screen-login');}
@@ -6698,11 +6710,43 @@ function _forzarRelogueoPorSesionInvalida(){
 function supaAuthClear(){
   supaSession=null;saveDB('supaSession',null);
   if(_supaRefreshInterval){clearInterval(_supaRefreshInterval);_supaRefreshInterval=null;}
+  if(_supaAuthReintentoTimer){clearTimeout(_supaAuthReintentoTimer);_supaAuthReintentoTimer=null;}
 }
 
 function _supaAuthStartAutoRefresh(){
   if(_supaRefreshInterval)clearInterval(_supaRefreshInterval);
   _supaRefreshInterval=setInterval(supaAuthRefresh,45*60*1000); // antes de que expire (~1h)
+  if(_supaAuthReintentoTimer){clearTimeout(_supaAuthReintentoTimer);_supaAuthReintentoTimer=null;}
+}
+
+// A petición de Jorge (2026-12-09), tras el caso PM02-261118-6088: si el primer
+// intento de conseguir sesión real (al entrar o al reanudar sesión guardada) falla
+// por un simple corte de señal -- NO por un rechazo real del servidor, ese caso ya
+// fuerza un relogueo aparte en _forzarRelogueoPorSesionInvalida -- antes la app se
+// quedaba el resto del día usando la llave pública en silencio, sin que nadie se
+// enterara ni se volviera a intentar. Con RLS activo eso hacía que cualquier
+// sincronización de ese dispositivo "no viera" nada en el servidor y, por
+// protección, volviera a subir TODO lo que tenía guardado localmente -- pisando
+// con copias viejas el avance que otros dispositivos ya habían guardado (así se
+// "reabrían" PM02/PM03 ya cerradas). Esta función reintenta sola, con espera
+// creciente (30s, 1min, 2min, 4min, tope 5min), hasta lograr una sesión real o
+// hasta que se cierre la sesión de la app (currentUser pasa a null).
+var _supaAuthReintentoTimer=null;
+function _supaAuthReintentarEnSegundoPlano(intentoFn){
+  if(_supaAuthReintentoTimer) return; // ya hay un ciclo de reintento corriendo
+  var intento=0;
+  function paso(){
+    _supaAuthReintentoTimer=null;
+    if(!currentUser) return; // se cerró sesión mientras tanto, ya no aplica
+    intentoFn().then(function(sess){
+      if(sess){ _supaAuthStartAutoRefresh(); return; }
+      if(!currentUser) return; // un rechazo real ya forzó el logout en este intento
+      intento++;
+      var espera=Math.min(30000*Math.pow(2,intento-1),300000);
+      _supaAuthReintentoTimer=setTimeout(paso,espera);
+    });
+  }
+  paso();
 }
 
 // Fase C: header Authorization "inteligente" -- usa el token real de sesion
@@ -6882,16 +6926,34 @@ setInterval(_retryGenericaFlush, 20000);
 // antes) -- se recalcula solo cada pocos segundos en vez de engancharse a
 // cada punto donde supa_retry_queue se modifica (son varios, desde antes de
 // hoy), así no hace falta tocar esos puntos uno por uno.
+// A petición de Jorge (2026-12-09): ya no se queda prendido todo el tiempo que
+// haya algo pendiente (eso tapaba botones como "Cerrar sesión") -- ahora solo se
+// asoma cada 5 minutos (se oculta solo a los 15s, o antes si lo cierran con la ✕).
+var _retryBannerUltimoShow=0;
+var _retryBannerAutoHideTimer=null;
 function _retryActualizarBanner(){
   var el=document.getElementById('retry-pendientes-banner');
   if(!el) return;
   var n=(loadDB('supa_retry_queue',[])||[]).length+(RETRY_GENERICA||[]).length;
   if(n>0){
-    el.textContent='⚠️ '+n+(n===1?' cambio pendiente':' cambios pendientes')+' de subir al servidor — reintentando solo…';
-    el.classList.remove('hidden');
+    var txt=document.getElementById('retry-pendientes-texto');
+    if(txt) txt.textContent='⚠️ '+n+(n===1?' cambio pendiente':' cambios pendientes')+' de subir al servidor — reintentando…';
+    if(Date.now()-_retryBannerUltimoShow>=5*60*1000){
+      _retryBannerUltimoShow=Date.now();
+      el.classList.remove('hidden');
+      if(_retryBannerAutoHideTimer) clearTimeout(_retryBannerAutoHideTimer);
+      _retryBannerAutoHideTimer=setTimeout(function(){el.classList.add('hidden');_retryBannerAutoHideTimer=null;},15000);
+    }
   } else {
     el.classList.add('hidden');
+    if(_retryBannerAutoHideTimer){clearTimeout(_retryBannerAutoHideTimer);_retryBannerAutoHideTimer=null;}
   }
+}
+// Cerrar manualmente el aviso antes de que se oculte solo.
+function _retryCerrarBanner(){
+  var el=document.getElementById('retry-pendientes-banner');
+  if(el) el.classList.add('hidden');
+  if(_retryBannerAutoHideTimer){clearTimeout(_retryBannerAutoHideTimer);_retryBannerAutoHideTimer=null;}
 }
 setInterval(_retryActualizarBanner, 5000);
 _retryActualizarBanner();
@@ -15632,7 +15694,9 @@ function syncSupabase(){
     // esta vuelta (se reintenta en la siguiente sincronización).
     var _aplicarPlan=function(inactivosIds,puedeResubir){
       var soloPend=localSoloPlan.filter(function(l){return !inactivosIds.has(l.id);});
-      if(puedeResubir&&soloPend.length){
+      // Igual que en 'ordenes'/'pm03_plan': re-subir a ciegas solo con sesión real
+      // confirmada (ver nota en _sincronizarOrdenes).
+      if(puedeResubir&&soloPend.length&&_supaUsandoTokenReal()){
         setTimeout(function(){
           soloPend.forEach(function(p){ supaFetch('plan_actividades','POST',p,'').catch(function(){}); });
         },2000);
@@ -15715,7 +15779,9 @@ function syncSupabase(){
     // re-suben en esta vuelta (se reintenta en la siguiente sincronización).
     var _aplicarEq=function(inactivosIds,puedeResubir){
       var soloPend=localSoloEq.filter(function(l){return !inactivosIds.has(l.id);});
-      if(puedeResubir&&soloPend.length){
+      // Igual que en 'ordenes'/'pm03_plan': re-subir a ciegas solo con sesión real
+      // confirmada (ver nota en _sincronizarOrdenes).
+      if(puedeResubir&&soloPend.length&&_supaUsandoTokenReal()){
         setTimeout(function(){
           soloPend.forEach(function(e){ supaFetch('equipos_linea','POST',e,'').catch(function(){}); });
         },2000);
@@ -15751,7 +15817,9 @@ function syncSupabase(){
       var localAct=loadDB('activos',[]);
       var actSyncedIds=new Set(rows.map(function(r){return r.id;}));
       var localSoloAct=localAct.filter(function(l){return !actSyncedIds.has(l.id);});
-      if(localSoloAct.length){
+      // Igual que en 'ordenes'/'pm03_plan': re-subir a ciegas solo con sesión real
+      // confirmada (ver nota en _sincronizarOrdenes).
+      if(localSoloAct.length&&_supaUsandoTokenReal()){
         setTimeout(function(){
           localSoloAct.forEach(function(a){
             supaFetch('activos','POST',{id:a.id,area_id:a.areaId,linea:a.linea,nombre:a.nombre,modelo:a.modelo,marca:a.marca,serie:a.serie,anio_instalacion:a.anioInstalacion,estado:a.estado,criticidad:a.criticidad,activo:true,registrado_por:a.registradoPor,registrado_id:a.registradoId,ts:a.ts},'').catch(function(){});
@@ -15789,7 +15857,9 @@ function syncSupabase(){
     var localComp=loadDB('activo_componentes',[]);
     var compSyncedIds=new Set(rows.map(function(r){return r.id;}));
     var localSoloComp=localComp.filter(function(l){return !compSyncedIds.has(l.id);});
-    if(localSoloComp.length){
+    // Igual que en 'ordenes'/'pm03_plan': re-subir a ciegas solo con sesión real
+    // confirmada (ver nota en _sincronizarOrdenes).
+    if(localSoloComp.length&&_supaUsandoTokenReal()){
       setTimeout(function(){
         localSoloComp.forEach(function(c){
           supaFetch('activo_componentes','POST',{id:c.id,activo_id:c.activoId,area_id:c.areaId,linea:c.linea,nombre:c.nombre,marca:c.marca,modelo:c.modelo,serie:c.serie,anio_instalacion:c.anioInstalacion,estado_operativo:c.estado,criticidad:c.criticidad,vinculado_a:c.vinculadoA,activo:true,creado_por:c.registradoPor,creado_ts:c.ts},'').catch(function(){});
@@ -15918,11 +15988,18 @@ function syncSupabase(){
     var localSoloIds = localOrdenes.filter(function(l){
       return !syncedIds.has(l.id);
     });
-    // Reintentar guardar en Supabase las que no llegaron
-    if(localSoloIds.length){
+    // Reintentar guardar en Supabase las que no llegaron -- SOLO si este sync sí
+    // tiene sesión real confirmada (_supaUsandoTokenReal). Si está corriendo con
+    // la llave pública (degradada por RLS), un "no llegaron" aquí puede en
+    // realidad significar "no me dejaron verlas", no "no se han subido" -- volver
+    // a subirlas a ciegas en ese caso es justo lo que pisaba con copias viejas el
+    // progreso que otro dispositivo ya había guardado (caso real PM02-261118-6088,
+    // reportado por Jorge 2026-12-09). También se manda silencioso=true: esto
+    // corre solo, en segundo plano, sin que nadie esté haciendo nada en pantalla.
+    if(localSoloIds.length && _supaUsandoTokenReal()){
       console.log('Reintentando sync de '+localSoloIds.length+' órdenes locales no sincronizadas');
       setTimeout(function(){
-        localSoloIds.forEach(function(o){ saveOrdenSupa(o); });
+        localSoloIds.forEach(function(o){ saveOrdenSupa(o,true); });
       }, 2000);
     }
     // Filter out locally-deleted orders
@@ -15934,10 +16011,10 @@ function syncSupabase(){
       // Preservar estado local solo si NO hay motivo_rechazo
       // (si hay rechazo, el operador la mandó de vuelta a abierta intencionalmente)
       var tieneRechazo = r.motivo_rechazo || (local && local.motivoRechazo);
-      if(local && (local.estado==='pre_cierre'||local.estado==='cerrada') 
+      if(local && (local.estado==='pre_cierre'||local.estado==='cerrada')
          && estadoFinal==='abierta' && !tieneRechazo){
         estadoFinal = local.estado;
-        setTimeout(function(){ saveOrdenSupa(local); }, 1000);
+        setTimeout(function(){ saveOrdenSupa(local,true); }, 1000);
       }
       return {id:r.id,tipo:r.tipo,area:r.area,linea:r.linea,componente:r.componente,prioridad:r.prioridad,tipoAnormalidad:r.tipo_anormalidad,detalle:r.detalle,foto:local?local.foto:undefined,fotos:local?local.fotos:undefined,fotoVistaTs:r.foto_vista_ts||null,
       // Mismo arreglo que en pm03_plan: si Supabase todavía no trae técnico (retraso de
@@ -15945,8 +16022,9 @@ function syncSupabase(){
       tecnicoAsignado:r.tecnico_asignado||(local?local.tecnicoAsignado:null),tecnicoNombre:r.tecnico_nombre||(local?local.tecnicoNombre:null),levantadoPor:r.levantado_por,levantadoId:r.levantado_id,estado:estadoFinal,colorOT:r.color_ot,semana:r.semana,año:r.anio,ts:r.ts,observacionesCierre:r.observaciones_cierre,horasCierre:r.horas_cierre||0,horaInicioTrabajo:r.hora_inicio_trabajo,horaFinTrabajo:r.hora_fin_trabajo,fechaTrabajo:r.fecha_trabajo||null,cerradaTs:r.cerrada_ts,cerradaPor:r.cerrada_por,refaccionesUsadas:r.refacciones_usadas,causaRaiz:r.causa_raiz,horaLlamado:r.hora_llamado,horaInicio:r.hora_inicio,horaEntrega:r.hora_entrega,tiempoRespuesta:r.tiempo_respuesta,mttr:r.mttr,turno:r.turno,liderPM04:r.lider_pm04,historialReasignacion:r.historial_reasignacion||[],historialModificacion:r.historial_modificacion||[],motivoRechazo:r.motivo_rechazo||null,rechazadoPor:r.rechazado_por||null,preCierreTs:r.pre_cierre_ts||null,preCierrePor:r.pre_cierre_por||null,aprobadoPor:r.aprobado_por||null,rolLevantador:r.rol_levantador||null,esResueltaTemporal:r.es_resuelta_temporal||false,pm03Definitiva:r.pm03_definitiva||null,fuenteBitacora:r.fuente_bitacora||false,fuenteLabel:r.fuente_label||null,limpiezaRequerida:r.limpieza_requerida!=null?r.limpieza_requerida:null,limpiezaAvisadoA:r.limpieza_avisado_a||null,tecnicosAdicionales:(function(){try{return r.tecnicos_adicionales?JSON.parse(r.tecnicos_adicionales):[];}catch(e){return [];}})(),trabajoDias:(function(){try{return r.trabajo_dias?JSON.parse(r.trabajo_dias):[];}catch(e){return [];}})(),pendienteAsignacion:r.pendiente_asignacion||false,conciliadoCon:r.conciliado_con||null,conciliadoConNombre:r.conciliado_con_nombre||null,semanaResolucion:r.semana_resolucion||null};
     // Agregar órdenes locales no sincronizadas al array (pendientes de llegar a Supabase)
     }).concat(localSoloIds.map(function(l){
-      // Intentar resync de estas órdenes
-      setTimeout(function(){ saveOrdenSupa(l); }, 500);
+      // Intentar resync de estas órdenes -- mismo cuidado que arriba: solo con
+      // sesión real confirmada, y en silencio (ver nota arriba).
+      if(_supaUsandoTokenReal()) setTimeout(function(){ saveOrdenSupa(l,true); }, 500);
       return l;
     }));
     // Releer localStorage justo antes de guardar: este sync pudo tardar varios
@@ -15966,8 +16044,8 @@ function syncSupabase(){
     if(aparecioDuranteSync.length){
       console.log('Conservando '+aparecioDuranteSync.length+' orden(es) creada(s) en otra sesión durante este sync');
       ORDENES=ORDENES.concat(aparecioDuranteSync);
-      setTimeout(function(){
-        aparecioDuranteSync.forEach(function(o){ saveOrdenSupa(o); });
+      if(_supaUsandoTokenReal()) setTimeout(function(){
+        aparecioDuranteSync.forEach(function(o){ saveOrdenSupa(o,true); });
       }, 500);
     }
     saveDB('ordenes',ORDENES);
@@ -16023,10 +16101,14 @@ function syncSupabase(){
     // localmente pero NO se re-suben en esta vuelta.
     var _continuarSyncPM03=function(localSoloPM03,puedeResubir,descartadas){
     descartadas=descartadas||new Set();
-    if(puedeResubir&&localSoloPM03.length){
+    // Igual que en 'ordenes': re-subir a ciegas solo si este sync corrió con sesión
+    // real confirmada -- con la llave pública (degradada por RLS) un "no llegaron"
+    // puede significar "no me dejaron verlas", y resubirlas pisaría con copias
+    // viejas el avance que otro dispositivo ya había guardado.
+    if(puedeResubir&&localSoloPM03.length&&_supaUsandoTokenReal()){
       console.log('Reintentando sync de '+localSoloPM03.length+' PM03 locales no sincronizadas');
       setTimeout(function(){
-        localSoloPM03.forEach(function(p){ savePM03Supa(p); });
+        localSoloPM03.forEach(function(p){ savePM03Supa(p,true); });
       },2000);
     }
     PM03_PLAN=rows.map(function(r){
@@ -16036,7 +16118,7 @@ function syncSupabase(){
       // Respetar ediciones locales recientes del super (10 minutos)
       if(local && local._editadoTs && (Date.now()-local._editadoTs)<1800000){
         estadoFinal=local.estado;
-        setTimeout(function(){ savePM03Supa(local); },2000);
+        setTimeout(function(){ savePM03Supa(local,true); },2000);
       } else if(local&&local.estado==='cerrada'&&r.estado==='abierta'){
         estadoFinal='cerrada';
         supaUpsert('pm03_plan',{id:r.id,estado:'cerrada',horas_cierre:local.horasCierre||0,observaciones_cierre:local.observacionesCierre||null,cerrada_ts:local.cerradaTs||null,cerrada_por:local.cerradaPor||null,tecnico_id:local.tecnicoId||null,tecnico_nombre:local.tecnicoNombre||null}).catch(function(){});
@@ -16181,8 +16263,8 @@ function syncSupabase(){
     if(pm03AparecioDuranteSync.length){
       console.log('Conservando '+pm03AparecioDuranteSync.length+' PM03 creada(s) en otra sesión durante este sync');
       PM03_PLAN=PM03_PLAN.concat(pm03AparecioDuranteSync);
-      setTimeout(function(){
-        pm03AparecioDuranteSync.forEach(function(p){ savePM03Supa(p); });
+      if(_supaUsandoTokenReal()) setTimeout(function(){
+        pm03AparecioDuranteSync.forEach(function(p){ savePM03Supa(p,true); });
       }, 500);
     }
     // Fotos y las 4 firmas (imagen) NUNCA vienen en este SELECT masivo (ver
@@ -16317,7 +16399,7 @@ function syncSupabase(){
   setTimeout(processSyncQueue, 2000);
 }
 
-function saveOrdenSupa(o){
+function saveOrdenSupa(o,silencioso){
   // Construir payload sin historiales (evitar payload grande) — la foto sí se manda,
   // ya viene comprimida (máx 800px, calidad .6) para que pueda verse desde cualquier equipo
   var payload = {
@@ -16385,7 +16467,7 @@ function saveOrdenSupa(o){
     if(!r.ok){
       return r.text().then(function(txt){
         console.error('saveOrdenSupa FAIL ['+o.id+']: '+txt);
-        showErrorConexion(txt);
+        if(!silencioso) showErrorConexion(txt);
         // Guardar en cola local para retry
         var q=loadDB('supa_retry_queue',[]);
         q.push({table:'ordenes',id:o.id,ts:Date.now()});
@@ -16415,29 +16497,34 @@ function reintentarOrdenesSync(){
   var localPM03 = loadDB('pm03_plan',[]);
   var localInsp = loadDB('inspecciones',[]);
   var localAgua = loadDB('agua_lecturas',[]);
+  // Estos reintentos corren solos, en segundo plano (sin que el usuario haya hecho
+  // nada en este momento) -- por eso van "silenciosos": si vuelven a fallar, NO se
+  // dispara el aviso rojo grande (eso quedaría para la falla real al momento en que
+  // alguien hace la acción). El aviso amarillo de abajo sigue reflejando que algo
+  // sigue pendiente, sin interrumpir a nadie cada vez que este reintento corre.
   pendientes.forEach(function(item){
     if(item.table==='pm03_plan'){
       var p = localPM03.find(function(x){return x.id===item.id;});
-      if(p) savePM03Supa(p);
+      if(p) savePM03Supa(p,true);
     } else if(item.table==='checklist'){
       var insp = localInsp.find(function(x){return x.id===item.id;});
-      if(insp) syncChecklistSupa(insp, item.momento||null);
+      if(insp) syncChecklistSupa(insp, item.momento||null, true);
     } else if(item.table==='inspeccion_turno'){
       var it = localInsp.find(function(x){return x.id===item.id;});
-      if(it) syncInspeccionTurnoSupa(it);
+      if(it) syncInspeccionTurnoSupa(it,true);
     } else if(item.table==='agua_lecturas'){
       var row = localAgua.find(function(x){return x.id===item.id;});
-      if(row) syncAguaSupa(row);
+      if(row) syncAguaSupa(row,true);
     } else {
       var o = local.find(function(x){return x.id===item.id;});
-      if(o) saveOrdenSupa(o);
+      if(o) saveOrdenSupa(o,true);
     }
   });
   saveDB('supa_retry_queue',[]);
 }
 setTimeout(reintentarOrdenesSync, 5000);
 setInterval(reintentarOrdenesSync, 5*60*1000);
-function savePM03Supa(p){supaUpsert('pm03_plan',{id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,ts:p.ts||Date.now(),unidad_id:p.unidadId||undefined,liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
+function savePM03Supa(p,silencioso){supaUpsert('pm03_plan',{id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,ts:p.ts||Date.now(),unidad_id:p.unidadId||undefined,liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
   semanas_vencidas:p.semanasVencidas&&p.semanasVencidas.length?JSON.stringify(p.semanasVencidas):undefined,
   motivo_recorrido:p.motivoRecorrido||undefined,
   protocolo_snapshot:p.protocoloSnapshot?JSON.stringify(p.protocoloSnapshot):undefined,
@@ -16458,7 +16545,7 @@ function savePM03Supa(p){supaUpsert('pm03_plan',{id:p.id,linea:p.linea,component
   fotos:_pm3ImgsFetched[p.id]?(p.fotos&&p.fotos.length?JSON.stringify(p.fotos):null):undefined,firma_img_operador:_pm3ImgsFetched[p.id]?(p.firmaImgOperador||null):undefined,firma_nombre_operador:p.firmaNombreOperador||null,firma_ts_operador:p.firmaTsOperador||null,firma_img_lider:_pm3ImgsFetched[p.id]?(p.firmaImgLider||null):undefined,firma_nombre_lider:p.firmaNombreLider||null,firma_ts_lider:p.firmaTsLider||null,firma_img_calidad:_pm3ImgsFetched[p.id]?(p.firmaImgCalidad||null):undefined,firma_nombre_calidad:p.firmaNombreCalidad||null,firma_ts_calidad:p.firmaTsCalidad||null,firma_img_admin:_pm3ImgsFetched[p.id]?(p.firmaImgAdmin||null):undefined,firma_nombre_admin:p.firmaNombreAdmin||null,firma_ts_admin:p.firmaTsAdmin||null}).then(function(data){
   if(data===null){
     // supaUpsert nunca rechaza; en falla resuelve null — así detectamos el error real.
-    showErrorConexion('savePM03Supa ['+p.id+']');
+    if(!silencioso) showErrorConexion('savePM03Supa ['+p.id+']');
     var q=loadDB('supa_retry_queue',[]);
     q.push({table:'pm03_plan',id:p.id,ts:Date.now()});
     saveDB('supa_retry_queue',q);
@@ -16467,7 +16554,7 @@ function savePM03Supa(p){supaUpsert('pm03_plan',{id:p.id,linea:p.linea,component
 
 // Checklists (incluye inspección de turno con puntos verde/rojo/no_aplica) —
 // si falla la sincronización, avisar y encolar para reintento (antes era silencioso).
-function syncChecklistSupa(insp, momentoTurno){
+function syncChecklistSupa(insp, momentoTurno, silencioso){
   supaUpsert('inspecciones', {
     id: insp.id,
     tipo: insp.tipoId||insp.tipo,
@@ -16490,7 +16577,7 @@ function syncChecklistSupa(insp, momentoTurno){
     puntos_detalle: JSON.stringify(insp.puntos||[]),
   }).then(function(data){
     if(data===null){
-      showErrorConexion('syncChecklistSupa ['+insp.id+']');
+      if(!silencioso) showErrorConexion('syncChecklistSupa ['+insp.id+']');
       var q=loadDB('supa_retry_queue',[]);
       q.push({table:'checklist',id:insp.id,ts:Date.now(),momento:momentoTurno||null});
       saveDB('supa_retry_queue',q);
@@ -16499,7 +16586,7 @@ function syncChecklistSupa(insp, momentoTurno){
 }
 
 // Inspección de turno (checklist específico de verde/rojo por turno) — mismo trato.
-function syncInspeccionTurnoSupa(inspeccionActual){
+function syncInspeccionTurnoSupa(inspeccionActual, silencioso){
   supaUpsert('inspecciones',{
     id:inspeccionActual.id,
     turno:inspeccionActual.turno||'',
@@ -16520,7 +16607,7 @@ function syncInspeccionTurnoSupa(inspeccionActual){
     puntos_detalle:inspeccionActual.puntos?JSON.stringify(inspeccionActual.puntos):null
   }).then(function(data){
     if(data===null){
-      showErrorConexion('syncInspeccionTurnoSupa ['+inspeccionActual.id+']');
+      if(!silencioso) showErrorConexion('syncInspeccionTurnoSupa ['+inspeccionActual.id+']');
       var q=loadDB('supa_retry_queue',[]);
       q.push({table:'inspeccion_turno',id:inspeccionActual.id,ts:Date.now()});
       saveDB('supa_retry_queue',q);
@@ -16530,12 +16617,12 @@ function syncInspeccionTurnoSupa(inspeccionActual){
 
 // Registro de agua — antes el .catch() nunca se disparaba (supaFetch no rechaza),
 // así que el reintento con PATCH tampoco pasaba nunca. Ahora sí se detecta la falla.
-function syncAguaSupa(row){
+function syncAguaSupa(row,silencioso){
   supaFetch('agua_lecturas','POST',row,'').then(function(data){
     if(data===null){
       supaFetch('agua_lecturas','PATCH',row,'id=eq.'+row.id).then(function(data2){
         if(data2===null){
-          showErrorConexion('syncAguaSupa ['+row.fecha+']');
+          if(!silencioso) showErrorConexion('syncAguaSupa ['+row.fecha+']');
           var q=loadDB('supa_retry_queue',[]);
           q.push({table:'agua_lecturas',id:row.id,ts:Date.now()});
           saveDB('supa_retry_queue',q);
@@ -18166,7 +18253,9 @@ function _sincronizarBombas(){
     var localUnid=loadDB('bombas_unidades',[]);
     var unidSyncedIds=new Set(rows.map(function(r){return r.id;}));
     var localSoloUnid=localUnid.filter(function(l){return l.activo!==false&&!unidSyncedIds.has(l.id);});
-    if(localSoloUnid.length){
+    // Igual que en 'ordenes'/'pm03_plan': re-subir a ciegas solo con sesión real
+    // confirmada (ver nota en _sincronizarOrdenes).
+    if(localSoloUnid.length&&_supaUsandoTokenReal()){
       setTimeout(function(){
         localSoloUnid.forEach(function(u){
           supaFetch('bombas_unidades','POST',{
@@ -18189,7 +18278,9 @@ function _sincronizarBombas(){
     var localPos=loadDB('bombas_posiciones',[]);
     var posSyncedIds=new Set(rows.map(function(r){return r.id;}));
     var localSoloPos=localPos.filter(function(l){return l.activo!==false&&!posSyncedIds.has(l.id);});
-    if(localSoloPos.length){
+    // Igual que en 'ordenes'/'pm03_plan': re-subir a ciegas solo con sesión real
+    // confirmada (ver nota en _sincronizarOrdenes).
+    if(localSoloPos.length&&_supaUsandoTokenReal()){
       setTimeout(function(){
         localSoloPos.forEach(function(p){
           supaFetch('bombas_posiciones','POST',{
@@ -18212,7 +18303,9 @@ function _sincronizarBombas(){
     var localHist=loadDB('bombas_historial',[]);
     var histSyncedIds=new Set(rows.map(function(r){return r.id;}));
     var localSoloHist=localHist.filter(function(l){return !histSyncedIds.has(l.id);});
-    if(localSoloHist.length){
+    // Igual que en 'ordenes'/'pm03_plan': re-subir a ciegas solo con sesión real
+    // confirmada (ver nota en _sincronizarOrdenes).
+    if(localSoloHist.length&&_supaUsandoTokenReal()){
       setTimeout(function(){
         localSoloHist.forEach(function(h){
           supaFetch('bombas_historial','POST',{
