@@ -2527,6 +2527,23 @@ function showPM03Filtros(){
   renderPM03();
 }
 
+// Flechas ◀▶ junto al filtro de Semana de PM03 -- a petición de Jorge
+// (2026-12-08), para moverse rápido entre semanas sin tener que abrir el
+// select cada vez. Si cruza de la semana 52 a la 1 (o de la 1 a la 52),
+// ajusta también el año solo (mismo criterio que ya usan otros selectores de
+// semana de la app, ej. abrirAsignarPM02). Al moverse por semana se limpia
+// el filtro de Mes, igual que ya hacía el select de Semana.
+function _pm3MoverSemana(delta){
+  var sw=(_pm3FiltroSem||currentWeek())+delta;
+  var anio=_pm3FiltroAnio||currentYear();
+  if(sw>52){ sw-=52; anio++; }
+  else if(sw<1){ sw+=52; anio--; }
+  _pm3FiltroSem=sw;
+  _pm3FiltroAnio=anio;
+  _pm3FiltroMes=0;
+  renderPM03();
+}
+
 function renderPM03(){
   var cont=document.getElementById('pm03-content');
   if(mostrarEstadoCargaSiAplica(cont,'pm03')) return;
@@ -2601,8 +2618,12 @@ function renderPM03(){
   var areaOpts='<option value="">Todas las áreas</option>'+_pm3AreasFiltro.map(function(a){return '<option value="'+a.id+'"'+(window._pm3FiltroArea===a.id?' selected':'')+'>'+a.label+'</option>';}).join('');
 
   var html='<div style="background:#fff;padding:10px 16px;border-bottom:1px solid #f3f4f6;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px">'
-    +'<div style="flex:1;min-width:80px"><label style="font-size:.7rem;font-weight:700;color:#6b7280;display:block;margin-bottom:3px">Semana</label>'
-    +'<select class="form-control" style="padding:7px;font-size:.85rem" onchange="_pm3FiltroSem=parseInt(this.value)||currentWeek();_pm3FiltroMes=0;renderPM03()">'+semOpts+'</select></div>'
+    +'<div style="flex:1;min-width:110px"><label style="font-size:.7rem;font-weight:700;color:#6b7280;display:block;margin-bottom:3px">Semana</label>'
+    +'<div style="display:flex;gap:4px;align-items:center">'
+    +'<button type="button" onclick="_pm3MoverSemana(-1)" title="Semana anterior" style="padding:7px 9px;background:#f1f5f9;border:none;border-radius:6px;font-size:.85rem;font-weight:700;color:#374151;cursor:pointer;flex-shrink:0">◀</button>'
+    +'<select class="form-control" style="padding:7px;font-size:.85rem" onchange="_pm3FiltroSem=parseInt(this.value)||currentWeek();_pm3FiltroMes=0;renderPM03()">'+semOpts+'</select>'
+    +'<button type="button" onclick="_pm3MoverSemana(1)" title="Semana siguiente" style="padding:7px 9px;background:#f1f5f9;border:none;border-radius:6px;font-size:.85rem;font-weight:700;color:#374151;cursor:pointer;flex-shrink:0">▶</button>'
+    +'</div></div>'
     +'<div style="flex:1;min-width:70px"><label style="font-size:.7rem;font-weight:700;color:#6b7280;display:block;margin-bottom:3px">Mes</label>'
     +'<select class="form-control" style="padding:7px;font-size:.85rem" onchange="_pm3FiltroMes=parseInt(this.value)||0;if(_pm3FiltroMes)_pm3FiltroSem=0;renderPM03()">'+mesOpts+'</select></div>'
     +'<div style="flex:1;min-width:70px"><label style="font-size:.7rem;font-weight:700;color:#6b7280;display:block;margin-bottom:3px">Año</label>'

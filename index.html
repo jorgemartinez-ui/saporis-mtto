@@ -13,6 +13,22 @@
 <!-- v5.1 -->
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
 <title>Saporis — Mantenimiento v5</title>
+<!-- PWA: a petición de Jorge (2026-12-09) -- sin esto, "Agregar a pantalla de
+     inicio" en iPhone solo crea un acceso directo normal dentro de Safari, que
+     SÍ está sujeto al borrado de almacenamiento de Safari tras varios días sin
+     usarla (así se perdía la sesión guardada). Con manifest.json + estas
+     etiquetas, al volver a agregarla a la pantalla de inicio se instala como
+     app independiente (ventana propia, sin barra de Safari) y deja de perder
+     la sesión por esa causa. Para que surta efecto hay que quitar el acceso
+     directo viejo del iPhone y volver a hacer "Agregar a pantalla de inicio".
+-->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#3D2F8F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MTTO">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Nunito+Sans:wght@400;600;700&family=Dancing+Script:wght@700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
@@ -241,7 +257,7 @@ tr:nth-child(even) td{background:#F8FAFC}
 </script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-<script src="app.js?v=20261208a" defer></script>
+<script src="app.js?v=20261209a" defer></script>
 
 <style id="lup-css">
 .lup-doc{background:#fff;border:2px solid #1a3c5e;border-radius:10px;overflow:hidden;margin:12px;font-family:Arial,sans-serif}
