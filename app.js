@@ -16509,6 +16509,42 @@ function saveOrdenSupa(o,silencioso){
 // sincronizar. Ahora se reintenta siempre, sin límite de antigüedad; además
 // de correr al abrir la app, se repite cada 5 minutos para reintentar solo en
 // cuanto Supabase vuelva a responder, sin que nadie tenga que recargar la app.
+// Antes de reenviar a ciegas una orden o PM03 que llevaba tiempo esperando en
+// esta cola, se compara contra cómo está AHORA MISMO en Supabase. Esta cola
+// puede tardar mucho en resolverse (a propósito, desde el fix de los 7 días ya
+// no expira) -- mientras tanto, alguien más pudo haber avanzado ese MISMO
+// registro desde otro dispositivo (asignarle un técnico, cerrarlo). Si el
+// servidor ya va más avanzado que la copia vieja que este dispositivo tiene
+// guardada, no se reenvía -- se descarta ese reintento puntual para no pisar
+// ese avance. Caso real: PM02-261122-5952 (reportado por Jorge 2026-12-09) --
+// se había asignado un técnico desde otro dispositivo, y el reintento de la
+// cola de este dispositivo (con la copia de cuando se levantó, sin asignar)
+// lo revirtió.
+var _ESTADO_ORDEN_RANGO={abierta:0,en_espera:0,conciliar:0,pre_cierre:1,cerrada:2};
+function _reintentarOrdenConChequeo(o){
+  supaFetch('ordenes','GET',null,'id=eq.'+o.id+'&select=estado,tecnico_asignado').then(function(rows){
+    var srv=rows&&rows[0];
+    if(srv){
+      var rangoSrv=_ESTADO_ORDEN_RANGO[srv.estado]!=null?_ESTADO_ORDEN_RANGO[srv.estado]:0;
+      var rangoLocal=_ESTADO_ORDEN_RANGO[o.estado]!=null?_ESTADO_ORDEN_RANGO[o.estado]:0;
+      if(rangoSrv>rangoLocal || (srv.tecnico_asignado&&!o.tecnicoAsignado)){
+        console.log('Reintento de '+o.id+' cancelado: el servidor ya está más avanzado');
+        return;
+      }
+    }
+    saveOrdenSupa(o,true);
+  });
+}
+function _reintentarPM03ConChequeo(p){
+  supaFetch('pm03_plan','GET',null,'id=eq.'+p.id+'&select=estado,tecnico_id').then(function(rows){
+    var srv=rows&&rows[0];
+    if(srv&&((srv.estado==='cerrada'&&p.estado!=='cerrada')||(srv.tecnico_id&&!p.tecnicoId))){
+      console.log('Reintento de '+p.id+' cancelado: el servidor ya está más avanzado');
+      return;
+    }
+    savePM03Supa(p,true);
+  });
+}
 function reintentarOrdenesSync(){
   var pendientes = loadDB('supa_retry_queue',[]);
   if(!pendientes.length) return;
@@ -16524,7 +16560,7 @@ function reintentarOrdenesSync(){
   pendientes.forEach(function(item){
     if(item.table==='pm03_plan'){
       var p = localPM03.find(function(x){return x.id===item.id;});
-      if(p) savePM03Supa(p,true);
+      if(p) _reintentarPM03ConChequeo(p);
     } else if(item.table==='checklist'){
       var insp = localInsp.find(function(x){return x.id===item.id;});
       if(insp) syncChecklistSupa(insp, item.momento||null, true);
@@ -16536,7 +16572,7 @@ function reintentarOrdenesSync(){
       if(row) syncAguaSupa(row,true);
     } else {
       var o = local.find(function(x){return x.id===item.id;});
-      if(o) saveOrdenSupa(o,true);
+      if(o) _reintentarOrdenConChequeo(o);
     }
   });
   saveDB('supa_retry_queue',[]);
