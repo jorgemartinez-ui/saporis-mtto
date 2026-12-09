@@ -3529,9 +3529,17 @@ function pm3ProgresoInfo(p){
   var llenas=proto.actividades.filter(function(a){return !!final[a.id];}).length;
   if(llenas===0) return {pct:0,color:'#ffffff'};
   if(llenas<total) return {pct:25,color:'#fff3b0'};
-  // Todos los puntos del protocolo llenos — qué firmas faltan
+  // Todos los puntos del protocolo llenos — qué firmas faltan. OJO: se revisa
+  // 'firmaNombre'+k (no 'firmaImg'+k) a propósito -- la imagen de la firma NO
+  // viaja en la sincronización general (solo se trae puntual al abrir el
+  // detalle de ESA PM03, ver _pm3FetchFirmasPM03), así que en las listas
+  // (el botón PM03, Reprogramar, etc.) 'firmaImg' casi siempre viene vacío
+  // aunque sí exista la firma, y el verde tenue nunca se alcanzaba ahí. El
+  // nombre de quien firmó sí viaja siempre junto con la firma (se guardan
+  // juntos, ver firmaGuardar), así que es una señal confiable de "ya firmó"
+  // sin necesitar la imagen completa. Caso real reportado por Jorge 2026-12-09.
   var reqs=pm3FirmasRequeridas(proto).map(function(k){return k.charAt(0).toUpperCase()+k.slice(1);});
-  var faltan=reqs.filter(function(k){return !p['firmaImg'+k];});
+  var faltan=reqs.filter(function(k){return !p['firmaNombre'+k];});
   if(!faltan.length) return {pct:100,color:'#86efac'};
   if(faltan.length===1&&faltan[0]==='Admin') return {pct:75,color:'#bbf7d0'};
   return {pct:50,color:'#fcd34d'};
@@ -39647,53 +39655,24 @@ function renderPlanMenu(){
   if(mostrarEstadoCargaSiAplica(cont,'plan')) return;
   document.getElementById('plan-topbar-sub').textContent='Selecciona un área';
 
-  // Filtros Año/Área/Línea (2026-12-09, a pedido de Jorge) -- se guardan en
-  // window._planFiltro para que sobrevivan entre renders de esta pantalla.
-  if(!window._planFiltro) window._planFiltro={anio:currentYear(),areaId:'',linea:''};
-  var filtro=window._planFiltro;
-
   // Build area list with line counts
   var areas=PM_AREAS.filter(function(a){return a.id!=='otras';});
-
-  // Años disponibles: los que ya tienen PM03 registradas + el año actual
-  // (para no esconder el año en curso si aún no hay nada cargado).
-  var añosSet={}; añosSet[currentYear()]=true;
-  PM03_PLAN.forEach(function(p){ if(p.año) añosSet[p.año]=true; });
-  var añosDisponibles=Object.keys(añosSet).map(Number).sort(function(a,b){return b-a;});
-
   var html='<div style="font-size:11px;font-weight:800;color:#374151;text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px">📋 Plan de Mantenimiento — Áreas</div>';
   html+='<input type="text" class="form-control" id="plan-buscar" placeholder="🔍 Buscar actividad, componente o línea..." oninput="planBuscarActividades(this.value)" style="padding:10px;margin-bottom:12px">';
   html+='<div id="plan-buscar-resultados" style="display:none"></div>';
-
-  html+='<div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap">';
-  html+='<select id="plan-filtro-anio" onchange="_planMenuFiltroCambio(\'anio\',this.value)" style="flex:1;min-width:80px;padding:8px;border:1px solid #e5e7eb;border-radius:8px;font-size:12px;font-weight:700;background:#fff">'
-    +añosDisponibles.map(function(a){return '<option value="'+a+'"'+(a===filtro.anio?' selected':'')+'>'+a+'</option>';}).join('')
-    +'</select>';
-  html+='<select id="plan-filtro-area" onchange="_planMenuFiltroCambio(\'areaId\',this.value)" style="flex:2;min-width:130px;padding:8px;border:1px solid #e5e7eb;border-radius:8px;font-size:12px;font-weight:700;background:#fff">'
-    +'<option value=""'+(!filtro.areaId?' selected':'')+'>Todas las áreas</option>'
-    +areas.map(function(a){return '<option value="'+a.id+'"'+(a.id===filtro.areaId?' selected':'')+'>'+a.icon+' '+a.label+'</option>';}).join('')
-    +'</select>';
-  var lineasFiltro=filtro.areaId?getLineasPorArea(filtro.areaId):[].concat.apply([],areas.map(function(a){return getLineasPorArea(a.id);}));
-  html+='<select id="plan-filtro-linea" onchange="_planMenuFiltroLinea(this.value)" style="flex:2;min-width:130px;padding:8px;border:1px solid #e5e7eb;border-radius:8px;font-size:12px;font-weight:700;background:#fff">'
-    +'<option value="">Línea (ir directo)...</option>'
-    +lineasFiltro.slice().sort().map(function(l){return '<option value="'+l+'">'+(_lineaEnProgreso(l)?'⭐ ':'')+l+'</option>';}).join('')
-    +'</select>';
-  html+='</div>';
-
   html+='<div id="plan-areas-lista">';
   html+='<button onclick="showCalendarioCompleto()" style="width:100%;padding:11px;background:#1e3a8a;color:#fff;border:none;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;margin-bottom:14px">📅 Calendario Completo — Todas las Líneas</button>';
 
-  var areasAMostrar=filtro.areaId?areas.filter(function(a){return a.id===filtro.areaId;}):areas;
-  areasAMostrar.forEach(function(a){
+  areas.forEach(function(a){
     var lineas=getLineasPorArea(a.id);
     var acts=PLAN_ACTIVIDADES.filter(function(p){return p.area_id===a.id;}).length;
-    // Also count from PM03_PLAN, respetando el año elegido en el filtro
-    var pm3=PM03_PLAN.filter(function(p){return p.area===a.id&&(p.año||currentYear())===filtro.anio;}).length;
+    // Also count from PM03_PLAN
+    var pm3=PM03_PLAN.filter(function(p){return p.area===a.id;}).length;
     html+='<div onclick="renderPlanArea(\''+a.id+'\')" style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:12px;margin-bottom:8px;cursor:pointer;display:flex;align-items:center;gap:12px">'
       +'<span style="font-size:24px">'+a.icon+'</span>'
       +'<div style="flex:1">'
       +'<div style="font-size:14px;font-weight:800;color:#1a3c5e">'+a.label+'</div>'
-      +'<div style="font-size:11px;color:#6b7280">'+lineas.length+' líneas · '+acts+' actividades propias'+(pm3?' · '+pm3+' en PM03 ('+filtro.anio+')':'')+'</div>'
+      +'<div style="font-size:11px;color:#6b7280">'+lineas.length+' líneas · '+acts+' actividades propias'+(pm3?' · '+pm3+' en PM03':'')+'</div>'
       +'</div>'
       +'<span style="color:#9ca3af">›</span>'
       +'</div>';
@@ -39701,31 +39680,6 @@ function renderPlanMenu(){
   html+='</div>';
 
   cont.innerHTML=html;
-}
-
-// Filtros Año/Área/Línea de la pantalla de entrada a Plan Mtto (ver
-// renderPlanMenu). Cambiar el Área limpia la Línea elegida (ya no aplicaría).
-function _planMenuFiltroCambio(campo,valor){
-  if(!window._planFiltro) window._planFiltro={anio:currentYear(),areaId:'',linea:''};
-  if(campo==='anio') window._planFiltro.anio=Number(valor);
-  else window._planFiltro[campo]=valor;
-  if(campo==='areaId') window._planFiltro.linea='';
-  renderPlanMenu();
-}
-
-// Elegir una línea directamente en el filtro manda de una vez a su detalle,
-// sin tener que entrar primero a la tarjeta del área.
-function _planMenuFiltroLinea(linea){
-  if(!linea) return;
-  var areaId=window._planFiltro&&window._planFiltro.areaId;
-  if(!areaId){
-    var areas=PM_AREAS.filter(function(a){return a.id!=='otras';});
-    for(var i=0;i<areas.length;i++){
-      if(getLineasPorArea(areas[i].id).indexOf(linea)>=0){ areaId=areas[i].id; break; }
-    }
-  }
-  if(!areaId) return;
-  renderPlanLinea(areaId,linea);
 }
 
 function planBuscarActividades(q){
