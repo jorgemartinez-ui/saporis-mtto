@@ -5347,7 +5347,26 @@ function liEditar(key,idx){
   if(actualizar){
     supaFetch('ordenes','PATCH',{linea:nuevo},'linea=eq.'+encodeURIComponent(actual)).catch(function(){});
     supaFetch('pm03_plan','PATCH',{linea:nuevo},'linea=eq.'+encodeURIComponent(actual)).catch(function(){});
-    showAlert('✅ Nombre actualizado y OTs/PM03 actualizadas');
+    // Caso real reportado por Jorge 2026-12-09 (línea "Triblender + Succionadora de
+    // pasta CC1" → "Succionadora de pasta CC1"): el renombrado solo actualizaba OTs y
+    // PM03 ya generadas, pero NO las actividades formales del Plan Mtto ni el resto de
+    // catálogos que también guardan el nombre de la línea -- esas se quedaban con el
+    // nombre viejo y, como el Plan Mtto busca por nombre EXACTO, la línea se veía vacía
+    // (0 actividades/PM03) aunque las PM03 ya generadas sí existieran. Ahora se
+    // actualizan también.
+    supaFetch('plan_actividades','PATCH',{linea:nuevo},'linea=eq.'+encodeURIComponent(actual)).catch(function(){});
+    supaFetch('equipos_linea','PATCH',{linea:nuevo},'linea=eq.'+encodeURIComponent(actual)).catch(function(){});
+    supaFetch('componentes_equipo','PATCH',{linea:nuevo},'linea=eq.'+encodeURIComponent(actual)).catch(function(){});
+    supaFetch('activos','PATCH',{linea:nuevo},'linea=eq.'+encodeURIComponent(actual)).catch(function(){});
+    supaFetch('activo_componentes','PATCH',{linea:nuevo},'linea=eq.'+encodeURIComponent(actual)).catch(function(){});
+    // La estrellita (⭐) de "línea en progreso" es una lista aparte, mantenida a mano
+    // (ver _lineaEnProgreso) -- si el nombre viejo está ahí, se actualiza también para
+    // que no se pierda solo por renombrar el catálogo.
+    if(LISTAS.lineas_en_progreso){
+      var idxProg=LISTAS.lineas_en_progreso.indexOf(actual);
+      if(idxProg>=0){ LISTAS.lineas_en_progreso[idxProg]=nuevo; saveListas(); }
+    }
+    showAlert('✅ Nombre actualizado y OTs/PM03/Plan Mtto actualizados');
   } else {
     showAlert('✅ Nombre actualizado');
   }
@@ -39581,24 +39600,53 @@ function renderPlanMenu(){
   if(mostrarEstadoCargaSiAplica(cont,'plan')) return;
   document.getElementById('plan-topbar-sub').textContent='Selecciona un área';
 
+  // Filtros Año/Área/Línea (2026-12-09, a pedido de Jorge) -- se guardan en
+  // window._planFiltro para que sobrevivan entre renders de esta pantalla.
+  if(!window._planFiltro) window._planFiltro={anio:currentYear(),areaId:'',linea:''};
+  var filtro=window._planFiltro;
+
   // Build area list with line counts
   var areas=PM_AREAS.filter(function(a){return a.id!=='otras';});
+
+  // Años disponibles: los que ya tienen PM03 registradas + el año actual
+  // (para no esconder el año en curso si aún no hay nada cargado).
+  var añosSet={}; añosSet[currentYear()]=true;
+  PM03_PLAN.forEach(function(p){ if(p.año) añosSet[p.año]=true; });
+  var añosDisponibles=Object.keys(añosSet).map(Number).sort(function(a,b){return b-a;});
+
   var html='<div style="font-size:11px;font-weight:800;color:#374151;text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px">📋 Plan de Mantenimiento — Áreas</div>';
   html+='<input type="text" class="form-control" id="plan-buscar" placeholder="🔍 Buscar actividad, componente o línea..." oninput="planBuscarActividades(this.value)" style="padding:10px;margin-bottom:12px">';
   html+='<div id="plan-buscar-resultados" style="display:none"></div>';
+
+  html+='<div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap">';
+  html+='<select id="plan-filtro-anio" onchange="_planMenuFiltroCambio(\'anio\',this.value)" style="flex:1;min-width:80px;padding:8px;border:1px solid #e5e7eb;border-radius:8px;font-size:12px;font-weight:700;background:#fff">'
+    +añosDisponibles.map(function(a){return '<option value="'+a+'"'+(a===filtro.anio?' selected':'')+'>'+a+'</option>';}).join('')
+    +'</select>';
+  html+='<select id="plan-filtro-area" onchange="_planMenuFiltroCambio(\'areaId\',this.value)" style="flex:2;min-width:130px;padding:8px;border:1px solid #e5e7eb;border-radius:8px;font-size:12px;font-weight:700;background:#fff">'
+    +'<option value=""'+(!filtro.areaId?' selected':'')+'>Todas las áreas</option>'
+    +areas.map(function(a){return '<option value="'+a.id+'"'+(a.id===filtro.areaId?' selected':'')+'>'+a.icon+' '+a.label+'</option>';}).join('')
+    +'</select>';
+  var lineasFiltro=filtro.areaId?getLineasPorArea(filtro.areaId):[].concat.apply([],areas.map(function(a){return getLineasPorArea(a.id);}));
+  html+='<select id="plan-filtro-linea" onchange="_planMenuFiltroLinea(this.value)" style="flex:2;min-width:130px;padding:8px;border:1px solid #e5e7eb;border-radius:8px;font-size:12px;font-weight:700;background:#fff">'
+    +'<option value="">Línea (ir directo)...</option>'
+    +lineasFiltro.slice().sort().map(function(l){return '<option value="'+l+'">'+(_lineaEnProgreso(l)?'⭐ ':'')+l+'</option>';}).join('')
+    +'</select>';
+  html+='</div>';
+
   html+='<div id="plan-areas-lista">';
   html+='<button onclick="showCalendarioCompleto()" style="width:100%;padding:11px;background:#1e3a8a;color:#fff;border:none;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;margin-bottom:14px">📅 Calendario Completo — Todas las Líneas</button>';
 
-  areas.forEach(function(a){
+  var areasAMostrar=filtro.areaId?areas.filter(function(a){return a.id===filtro.areaId;}):areas;
+  areasAMostrar.forEach(function(a){
     var lineas=getLineasPorArea(a.id);
     var acts=PLAN_ACTIVIDADES.filter(function(p){return p.area_id===a.id;}).length;
-    // Also count from PM03_PLAN
-    var pm3=PM03_PLAN.filter(function(p){return p.area===a.id;}).length;
+    // Also count from PM03_PLAN, respetando el año elegido en el filtro
+    var pm3=PM03_PLAN.filter(function(p){return p.area===a.id&&(p.año||currentYear())===filtro.anio;}).length;
     html+='<div onclick="renderPlanArea(\''+a.id+'\')" style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:12px;margin-bottom:8px;cursor:pointer;display:flex;align-items:center;gap:12px">'
       +'<span style="font-size:24px">'+a.icon+'</span>'
       +'<div style="flex:1">'
       +'<div style="font-size:14px;font-weight:800;color:#1a3c5e">'+a.label+'</div>'
-      +'<div style="font-size:11px;color:#6b7280">'+lineas.length+' líneas · '+acts+' actividades propias'+(pm3?' · '+pm3+' en PM03':'')+'</div>'
+      +'<div style="font-size:11px;color:#6b7280">'+lineas.length+' líneas · '+acts+' actividades propias'+(pm3?' · '+pm3+' en PM03 ('+filtro.anio+')':'')+'</div>'
       +'</div>'
       +'<span style="color:#9ca3af">›</span>'
       +'</div>';
@@ -39606,6 +39654,31 @@ function renderPlanMenu(){
   html+='</div>';
 
   cont.innerHTML=html;
+}
+
+// Filtros Año/Área/Línea de la pantalla de entrada a Plan Mtto (ver
+// renderPlanMenu). Cambiar el Área limpia la Línea elegida (ya no aplicaría).
+function _planMenuFiltroCambio(campo,valor){
+  if(!window._planFiltro) window._planFiltro={anio:currentYear(),areaId:'',linea:''};
+  if(campo==='anio') window._planFiltro.anio=Number(valor);
+  else window._planFiltro[campo]=valor;
+  if(campo==='areaId') window._planFiltro.linea='';
+  renderPlanMenu();
+}
+
+// Elegir una línea directamente en el filtro manda de una vez a su detalle,
+// sin tener que entrar primero a la tarjeta del área.
+function _planMenuFiltroLinea(linea){
+  if(!linea) return;
+  var areaId=window._planFiltro&&window._planFiltro.areaId;
+  if(!areaId){
+    var areas=PM_AREAS.filter(function(a){return a.id!=='otras';});
+    for(var i=0;i<areas.length;i++){
+      if(getLineasPorArea(areas[i].id).indexOf(linea)>=0){ areaId=areas[i].id; break; }
+    }
+  }
+  if(!areaId) return;
+  renderPlanLinea(areaId,linea);
 }
 
 function planBuscarActividades(q){
@@ -42303,7 +42376,13 @@ function showCalendarioCompleto(){
   if(mostrarEstadoCargaSiAplica(cont,'plan')) return;
   if(mostrarEstadoCargaSiAplica(cont,'pm03')) return;
 
-  var anio=currentYear();
+  // Filtros Año/Área/Línea (2026-12-09, a pedido de Jorge) -- se guardan en
+  // window._calFiltro para que sobrevivan entre renders de esta pantalla.
+  if(!window._calFiltro) window._calFiltro={anio:currentYear(),areaId:'',linea:''};
+  var filtro=window._calFiltro;
+  var areaOrder={proceso:0,envasado:1,servicios:2,instalaciones:3,bodega:4,otras:5};
+  var areaLabel={proceso:'⚗️ Fabricación / Proceso',envasado:'📦 Envasado',servicios:'🔧 Servicios',instalaciones:'🏗️ Instalaciones',bodega:'📦 Bodega',otras:'🔩 Otras'};
+  var anio=filtro.anio;
   var semActual=currentWeek();
   // El mantenimiento planeado se migró de Excel a la app el 14-sep-2026 (semana 38).
   // Para 2026, el calendario arranca ahí — antes de eso los datos vivían en el Excel
@@ -42318,10 +42397,38 @@ function showCalendarioCompleto(){
   // PM03 que ya se movió a otra semana (su ejecución real vive en una fila nueva,
   // ligada por reprogramada_a) — contarlas como "programado" en su semana vieja las
   // pintaba como vencidas aunque sí se hayan hecho, solo que en otra semana.
-  var pm3All=PM03_PLAN.filter(function(p){
+  var pm3TodoElAnio=PM03_PLAN.filter(function(p){
     if(p.estado==='reprogramada'||p.estado==='afectada') return false;
     return p.año===anio&&p.semana>=SEM_INICIO;
   });
+  // pm3TodoElAnio alimenta los selectores de Área/Línea (para solo ofrecer
+  // opciones con datos ese año); pm3All es lo que realmente se dibuja, ya con
+  // Área/Línea del filtro aplicados.
+  var pm3All=pm3TodoElAnio.filter(function(p){
+    if(filtro.areaId&&p.area!==filtro.areaId) return false;
+    if(filtro.linea&&p.linea!==filtro.linea) return false;
+    return true;
+  });
+
+  // Opciones de los selectores de filtro -- Años con PM03 registradas (+ el año
+  // actual, por si aún no hay nada cargado) y Áreas/Líneas que SÍ tienen datos
+  // ese año (así el selector nunca ofrece una combinación vacía).
+  var añosSet={}; añosSet[currentYear()]=true;
+  PM03_PLAN.forEach(function(p){ if(p.año) añosSet[p.año]=true; });
+  var añosDisponibles=Object.keys(añosSet).map(Number).sort(function(a,b){return b-a;});
+  var areasConDatos={};
+  pm3TodoElAnio.forEach(function(p){ if(p.area) areasConDatos[p.area]=true; });
+  var areaIdsDisponibles=Object.keys(areasConDatos).sort(function(a,b){
+    var oa=areaOrder[a]!=null?areaOrder[a]:99, ob=areaOrder[b]!=null?areaOrder[b]:99;
+    return oa!==ob?oa-ob:a.localeCompare(b);
+  });
+  var lineasConDatos={};
+  pm3TodoElAnio.forEach(function(p){
+    if(!p.linea) return;
+    if(filtro.areaId&&p.area!==filtro.areaId) return;
+    lineasConDatos[p.linea]=true;
+  });
+  var lineaOpciones=Object.keys(lineasConDatos).sort();
 
   // Group by linea - normalize case to avoid duplicates
   var lineaMap={};
@@ -42351,8 +42458,6 @@ function showCalendarioCompleto(){
     }
   });
 
-  var areaOrder={proceso:0,envasado:1,servicios:2,instalaciones:3,bodega:4,otras:5};
-  var areaLabel={proceso:'\u2697\ufe0f Fabricaci\u00f3n / Proceso',envasado:'\ud83d\udce6 Envasado',servicios:'\ud83d\udd27 Servicios',instalaciones:'\ud83c\udfd7\ufe0f Instalaciones',bodega:'\ud83d\udce6 Bodega',otras:'\ud83d\udd29 Otras'};
   var lineaArea={};
   pm3All.forEach(function(p){if(p.linea&&p.area) lineaArea[p.linea]=p.area;});
   var lineas=Object.keys(lineaMap).sort(function(a,b){
@@ -42365,6 +42470,21 @@ function showCalendarioCompleto(){
 
   var html='<button onclick="renderPlanMenu()" style="padding:6px 12px;background:#f1f5f9;border:none;border-radius:8px;font-size:12px;font-weight:700;color:#374151;cursor:pointer;margin-bottom:10px">← Volver</button>';
   html+='<div style="font-size:12px;font-weight:800;color:#1a3c5e;margin-bottom:6px">📅 Calendario Completo '+anio+' — Todas las Líneas</div>';
+
+  html+='<div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">';
+  html+='<select onchange="_calFiltroCambio(\'anio\',this.value)" style="flex:1;min-width:80px;padding:7px;border:1px solid #e5e7eb;border-radius:8px;font-size:11px;font-weight:700;background:#fff">'
+    +añosDisponibles.map(function(a){return '<option value="'+a+'"'+(a===filtro.anio?' selected':'')+'>'+a+'</option>';}).join('')
+    +'</select>';
+  html+='<select onchange="_calFiltroCambio(\'areaId\',this.value)" style="flex:2;min-width:120px;padding:7px;border:1px solid #e5e7eb;border-radius:8px;font-size:11px;font-weight:700;background:#fff">'
+    +'<option value=""'+(!filtro.areaId?' selected':'')+'>Todas las áreas</option>'
+    +areaIdsDisponibles.map(function(a){return '<option value="'+a+'"'+(a===filtro.areaId?' selected':'')+'>'+(areaLabel[a]||a)+'</option>';}).join('')
+    +'</select>';
+  html+='<select onchange="_calFiltroCambio(\'linea\',this.value)" style="flex:2;min-width:120px;padding:7px;border:1px solid #e5e7eb;border-radius:8px;font-size:11px;font-weight:700;background:#fff">'
+    +'<option value=""'+(!filtro.linea?' selected':'')+'>Todas las líneas</option>'
+    +lineaOpciones.map(function(l){return '<option value="'+l+'"'+(l===filtro.linea?' selected':'')+'>'+l+'</option>';}).join('')
+    +'</select>';
+  html+='</div>';
+
   html+='<div style="display:flex;gap:10px;font-size:10px;margin-bottom:8px;flex-wrap:wrap">'
     +'<span><span style="display:inline-block;width:10px;height:10px;background:#1e3a8a;border-radius:2px;margin-right:2px;vertical-align:middle"></span>Programado</span>'
     +'<span><span style="display:inline-block;width:10px;height:10px;background:#14532d;border-radius:2px;margin-right:2px;vertical-align:middle"></span>En tiempo</span>'
@@ -42449,6 +42569,17 @@ function showCalendarioCompleto(){
 
   html+='</tbody></table></div>';
   cont.innerHTML=html;
+}
+
+// Filtros Año/Área/Línea del Calendario Completo (ver showCalendarioCompleto).
+// Cambiar el Área limpia la Línea elegida (el selector de líneas se reconstruye
+// solo con las de esa área).
+function _calFiltroCambio(campo,valor){
+  if(!window._calFiltro) window._calFiltro={anio:currentYear(),areaId:'',linea:''};
+  if(campo==='anio') window._calFiltro.anio=Number(valor);
+  else window._calFiltro[campo]=valor;
+  if(campo==='areaId') window._calFiltro.linea='';
+  showCalendarioCompleto();
 }
 
 // Lista de actividades cerradas que comparten línea+semana en el Calendario
