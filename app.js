@@ -24913,6 +24913,17 @@ function _protoNivelCobertura(linea,equipo,actividad){
     });
     if(hit2) return 2;
   }
+  // Caso real reportado por Jorge 2026-12-09 ("Graneles" / "Herramienta General
+  // (eléctrica)"): un protocolo con "equipo" en blanco es, por diseño, el
+  // protocolo GENERAL de toda la línea (no de una pieza en particular) --
+  // Jorge ya lo redactó a detalle, solo que al no nombrar un equipo nunca
+  // calificaba para "Específico" y se quedaba viendo como "Genérico (línea)".
+  // Si nadie más (un protocolo sí atado a un equipo) ya cubre este componente,
+  // este protocolo en blanco SÍ es el real/detallado que aplica, así que cuenta
+  // como Específico. Revisado: hoy solo 4 protocolos en toda la app tienen
+  // "equipo" en blanco, y ninguno choca con otra línea.
+  var hitGeneralLinea=candidatos.some(function(s){ return !n(s.equipo); });
+  if(hitGeneralLinea) return 3;
   return 1;
 }
 
