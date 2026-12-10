@@ -664,7 +664,7 @@ function renderMenu(){
   setTimeout(verificarAlertaStockMinimo, 100);
   setTimeout(verificarAlertaStandby24h, 100);
   if(!currentUser)return;
-  const roles={admin:'Administrador',tecnico:'Técnico',operador:'Operador',lider:'Líder Área',super:'⚡ Super Usuario'};
+  const roles={admin:'Administrador',tecnico:'Técnico',operador:'Operador',lider:'Líder Área',super:'⚡ Super Usuario',inspector_calidad:'Insp. Calidad',lider_calidad:'Líder Calidad',administrativo:'Administrativo',supply:'Supply'};
   var _rolMostrar=rolEsCustom(currentUser.rol)?nombreRolCustom(currentUser.rol):roles[currentUser.rol];
   document.getElementById('user-pill').textContent='👤 '+currentUser.nombre+' | '+_rolMostrar;
   const r=currentUser.rol;
