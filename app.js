@@ -41444,6 +41444,15 @@ function showPlanCalendario(areaId,linea){
   var htmlAnioSel='<div style="margin-bottom:10px"><label class="form-label" style="font-size:10px">Año</label>'
     +'<select class="form-control" style="padding:8px;max-width:140px" onchange="window._planCalAnio=parseInt(this.value);showPlanCalendario(\''+areaId+'\',\''+linea.replace(/'/g,"\\'")+'\')">'
     +anioOpts+'</select></div>';
+  // Vista: agrupar por frecuencia (default, como siempre) o por equipo. Solo cambia cómo se
+  // acomodan los renglones; no toca datos.
+  var _agrupEq=(window._planCalAgrupar==='equipo');
+  htmlAnioSel='<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">'+htmlAnioSel
+    +'<div style="margin-bottom:10px"><label class="form-label" style="font-size:10px">Agrupar por</label>'
+    +'<select class="form-control" style="padding:8px;max-width:160px" onchange="window._planCalAgrupar=this.value;showPlanCalendario(\''+areaId+'\',\''+linea.replace(/'/g,"\\'")+'\')">'
+    +'<option value="frecuencia"'+(_agrupEq?'':' selected')+'>Frecuencia</option>'
+    +'<option value="equipo"'+(_agrupEq?' selected':'')+'>Equipo</option>'
+    +'</select></div></div>';
 
   // All PM03 for this line this year
   var todos=PM03_PLAN.filter(function(p){
@@ -41730,7 +41739,32 @@ function showPlanCalendario(areaId,linea){
     html+='</tr>';
   }
 
-  Object.keys(bucketed).sort(function(a,b){ return (bucketOrden[a]||0)-(bucketOrden[b]||0); }).forEach(function(bucket){
+  if(_agrupEq){
+    // Un apartado por equipo; dentro, sus actividades de menor a mayor frecuencia
+    var _porEq={};
+    Object.keys(bucketed).forEach(function(bucket){
+      Object.keys(bucketed[bucket]).forEach(function(eq){
+        if(!_porEq[eq]) _porEq[eq]=[];
+        bucketed[bucket][eq].forEach(function(item){ _porEq[eq].push({item:item,ord:bucketOrden[bucket]||0}); });
+      });
+    });
+    Object.keys(_porEq).sort().forEach(function(eq){
+      html+='<tr style="background:#1a3c5e"><td colspan="'+semanas.length+'" style="padding:4px 8px;font-weight:800;font-size:10px;color:#fff;position:sticky;left:0;background:#1a3c5e">🔩 '+eq+'</td></tr>';
+      _porEq[eq].sort(function(a,b){return a.ord-b.ord;}).forEach(function(x,ai){
+        _renderActRow(eq,x.item.act,x.item._actDef,ai);
+      });
+      var _hijosGrupoEq=_pm3GruposCubiertos.filter(function(g){return _normTxtAct(g.grupo)===_normTxtAct(eq);});
+      if(_hijosGrupoEq.length){
+        var _detIdEq='pm3-grupodet-'+eq.replace(/[^a-zA-Z0-9]/g,'');
+        html+='<tr><td colspan="'+semanas.length+'" style="padding:2px 8px;background:#f8fafc">'
+          +'<span onclick="_pm3ToggleGrupoDet(\''+_detIdEq+'\')" id="'+_detIdEq+'-lbl" data-n="'+_hijosGrupoEq.length+'" style="font-size:9px;font-weight:700;color:#1d4ed8;cursor:pointer">▸ Detalle del grupo preventivo ('+_hijosGrupoEq.length+')</span>'
+          +'<div id="'+_detIdEq+'" style="display:none;margin-top:4px;font-size:9px;color:#6b7280;line-height:1.6">'
+          +_hijosGrupoEq.map(function(h){return '📍 '+h.equipo+' — dentro de este grupo';}).join('<br>')
+          +'</div></td></tr>';
+      }
+    });
+  }
+  if(!_agrupEq) Object.keys(bucketed).sort(function(a,b){ return (bucketOrden[a]||0)-(bucketOrden[b]||0); }).forEach(function(bucket){
     var eqsEnBucket=Object.keys(bucketed[bucket]).sort();
     if(!eqsEnBucket.length) return;
     html+='<tr style="background:#1a3c5e"><td colspan="'+semanas.length+'" style="padding:4px 8px;font-weight:800;font-size:10px;color:#fff;position:sticky;left:0;background:#1a3c5e">⏱️ '+bucket+'</td></tr>';
