@@ -6672,15 +6672,13 @@ function renderMisOrdenes(){
     var cerradasGB=misAnomGB.filter(function(o){return o.estado==='cerrada';});
     if(!window._calTab2) window._calTab2='aprobar';
     var tabGB=window._calTab2;
-    // Lista de usuarios (bodegueros + el propio gerente) para el selector,
-    // tomada de quienes ya han levantado alguna PM02 (evita listar gente
-    // dada de baja sin avisos).
-    var _vistosGB={};
-    var usuariosSupplyGB=[];
-    ORDENES.filter(_esOrdenBodegaGB).forEach(function(o){
-      if(!_vistosGB[o.levantadoId]){ _vistosGB[o.levantadoId]=true; usuariosSupplyGB.push({id:o.levantadoId,nombre:(o.levantadoId===currentUser.id?'🙋 Yo ('+(o.levantadoPor||currentUser.nombre)+')':(o.levantadoPor||'(sin nombre)'))}); }
-    });
+    // Lista de usuarios (bodegueros + el propio gerente) para el selector --
+    // se toma directo de USERS (rol Supply, activos), no de las órdenes ya
+    // levantadas, para que aparezcan aunque todavía no tengan ninguna PM02.
+    var usuariosSupplyGB=USERS.filter(function(u){return u.rol==='supply'&&u.activo!==false;})
+      .map(function(u){return {id:u.id,nombre:u.nombre};});
     usuariosSupplyGB.sort(function(a,b){return a.nombre.localeCompare(b.nombre);});
+    usuariosSupplyGB.unshift({id:currentUser.id,nombre:'🙋 Yo ('+currentUser.nombre+')'});
     fDiv.innerHTML='<div style="font-family:Nunito,sans-serif;font-size:15px;font-weight:800;color:#dc2626;margin-bottom:10px">🔴 Anormalidades de Bodega</div>'
       +'<div class="form-group mb8"><label class="form-label" style="font-size:11px">Filtrar por usuario</label>'
       +'<select class="form-control" id="gb-fil-usuario" onchange="window._gbFiltroUsuario=this.value;renderMisOrdenes()">'
