@@ -6655,14 +6655,16 @@ function renderMisOrdenes(){
   if(_esRolGerenteBodega(r)){
     // Rol personalizado "Gerente Bodega" (a petición de Jorge 2026-12-10):
     // mismo estilo de pestañas que Calidad, pero con TODAS las PM02 que haya
-    // levantado cualquier usuario con rol Supply (no solo las propias del
-    // gerente), más un selector para acotar a un bodeguero en específico.
-    // Se usa el campo rolLevantador (guardado desde que se levanta la PM02)
-    // para identificar a los usuarios Supply, en vez de cruzar con la lista
-    // viva de USERS -- así no cambia si luego se renombra/edita ese usuario.
+    // levantado cualquier usuario con rol Supply, MÁS las que el propio
+    // gerente levante (él también puede levantar PM02), más un selector para
+    // acotar a un bodeguero (o a él mismo) en específico. Se usa el campo
+    // rolLevantador (guardado desde que se levanta la PM02) para identificar
+    // a los usuarios Supply, en vez de cruzar con la lista viva de USERS --
+    // así no cambia si luego se renombra/edita ese usuario.
+    var _esOrdenBodegaGB=function(o){return o.tipo==='PM02'&&(o.rolLevantador==='supply'||o.levantadoId===currentUser.id);};
     var filtroUsrGB=window._gbFiltroUsuario||'';
     var misAnomGB=ORDENES.filter(function(o){
-      return o.tipo==='PM02'&&o.rolLevantador==='supply'&&(!filtroUsrGB||o.levantadoId===filtroUsrGB);
+      return _esOrdenBodegaGB(o)&&(!filtroUsrGB||o.levantadoId===filtroUsrGB);
     }).sort(function(a,b){return (b.ts||0)-(a.ts||0);});
     var porAprobarGB=misAnomGB.filter(function(o){return o.estado==='pre_cierre';});
     var porConciliarGB=misAnomGB.filter(function(o){return o.estado==='conciliar';});
@@ -6670,12 +6672,13 @@ function renderMisOrdenes(){
     var cerradasGB=misAnomGB.filter(function(o){return o.estado==='cerrada';});
     if(!window._calTab2) window._calTab2='aprobar';
     var tabGB=window._calTab2;
-    // Lista de usuarios Supply para el selector, tomada de quienes ya han
-    // levantado alguna PM02 (evita listar gente dada de baja sin avisos).
+    // Lista de usuarios (bodegueros + el propio gerente) para el selector,
+    // tomada de quienes ya han levantado alguna PM02 (evita listar gente
+    // dada de baja sin avisos).
     var _vistosGB={};
     var usuariosSupplyGB=[];
-    ORDENES.filter(function(o){return o.tipo==='PM02'&&o.rolLevantador==='supply';}).forEach(function(o){
-      if(!_vistosGB[o.levantadoId]){ _vistosGB[o.levantadoId]=true; usuariosSupplyGB.push({id:o.levantadoId,nombre:o.levantadoPor||'(sin nombre)'}); }
+    ORDENES.filter(_esOrdenBodegaGB).forEach(function(o){
+      if(!_vistosGB[o.levantadoId]){ _vistosGB[o.levantadoId]=true; usuariosSupplyGB.push({id:o.levantadoId,nombre:(o.levantadoId===currentUser.id?'🙋 Yo ('+(o.levantadoPor||currentUser.nombre)+')':(o.levantadoPor||'(sin nombre)'))}); }
     });
     usuariosSupplyGB.sort(function(a,b){return a.nombre.localeCompare(b.nombre);});
     fDiv.innerHTML='<div style="font-family:Nunito,sans-serif;font-size:15px;font-weight:800;color:#dc2626;margin-bottom:10px">🔴 Anormalidades de Bodega</div>'
