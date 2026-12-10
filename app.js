@@ -6652,6 +6652,68 @@ function renderMisOrdenes(){
     }
     return;
   }
+  if(_esRolGerenteBodega(r)){
+    // Rol personalizado "Gerente Bodega" (a petición de Jorge 2026-12-10):
+    // mismo estilo de pestañas que Calidad, pero con TODAS las PM02 que haya
+    // levantado cualquier usuario con rol Supply (no solo las propias del
+    // gerente), más un selector para acotar a un bodeguero en específico.
+    // Se usa el campo rolLevantador (guardado desde que se levanta la PM02)
+    // para identificar a los usuarios Supply, en vez de cruzar con la lista
+    // viva de USERS -- así no cambia si luego se renombra/edita ese usuario.
+    var filtroUsrGB=window._gbFiltroUsuario||'';
+    var misAnomGB=ORDENES.filter(function(o){
+      return o.tipo==='PM02'&&o.rolLevantador==='supply'&&(!filtroUsrGB||o.levantadoId===filtroUsrGB);
+    }).sort(function(a,b){return (b.ts||0)-(a.ts||0);});
+    var porAprobarGB=misAnomGB.filter(function(o){return o.estado==='pre_cierre';});
+    var porConciliarGB=misAnomGB.filter(function(o){return o.estado==='conciliar';});
+    var abiertasGB=misAnomGB.filter(function(o){return o.estado==='abierta'||o.estado==='en_espera';});
+    var cerradasGB=misAnomGB.filter(function(o){return o.estado==='cerrada';});
+    if(!window._calTab2) window._calTab2='aprobar';
+    var tabGB=window._calTab2;
+    // Lista de usuarios Supply para el selector, tomada de quienes ya han
+    // levantado alguna PM02 (evita listar gente dada de baja sin avisos).
+    var _vistosGB={};
+    var usuariosSupplyGB=[];
+    ORDENES.filter(function(o){return o.tipo==='PM02'&&o.rolLevantador==='supply';}).forEach(function(o){
+      if(!_vistosGB[o.levantadoId]){ _vistosGB[o.levantadoId]=true; usuariosSupplyGB.push({id:o.levantadoId,nombre:o.levantadoPor||'(sin nombre)'}); }
+    });
+    usuariosSupplyGB.sort(function(a,b){return a.nombre.localeCompare(b.nombre);});
+    fDiv.innerHTML='<div style="font-family:Nunito,sans-serif;font-size:15px;font-weight:800;color:#dc2626;margin-bottom:10px">🔴 Anormalidades de Bodega</div>'
+      +'<div class="form-group mb8"><label class="form-label" style="font-size:11px">Filtrar por usuario</label>'
+      +'<select class="form-control" id="gb-fil-usuario" onchange="window._gbFiltroUsuario=this.value;renderMisOrdenes()">'
+      +'<option value="">Todos</option>'
+      +usuariosSupplyGB.map(function(u){return '<option value="'+u.id+'"'+(filtroUsrGB===u.id?' selected':'')+'>'+u.nombre+'</option>';}).join('')
+      +'</select></div>'
+      +'<div style="display:flex;gap:6px;margin-bottom:10px">'
+      +'<button onclick="window._calTab2=\'aprobar\';renderMisOrdenes()" style="flex:1;padding:8px;border-radius:8px;border:2px solid '+(tabGB==='aprobar'?'#7c3aed':'#e5e7eb')+';background:'+(tabGB==='aprobar'?'#ede9fe':'#fff')+';font-weight:700;font-size:.82rem;cursor:pointer;color:'+(tabGB==='aprobar'?'#7c3aed':'#374151')+'">⏳ Por Aprobar ('+porAprobarGB.length+')</button>'
+      +(porConciliarGB.length?'<button onclick="window._calTab2=\'conciliar\';renderMisOrdenes()" style="flex:1;padding:8px;border-radius:8px;border:2px solid '+(tabGB==='conciliar'?'#7c3aed':'#e5e7eb')+';background:'+(tabGB==='conciliar'?'#ede9fe':'#fff')+';font-weight:700;font-size:.82rem;cursor:pointer;color:'+(tabGB==='conciliar'?'#7c3aed':'#374151')+'">🤝 Conciliar ('+porConciliarGB.length+')</button>':'')
+      +'<button onclick="window._calTab2=\'abiertas\';renderMisOrdenes()" style="flex:1;padding:8px;border-radius:8px;border:2px solid '+(tabGB==='abiertas'?'#dc2626':'#e5e7eb')+';background:'+(tabGB==='abiertas'?'#fee2e2':'#fff')+';font-weight:700;font-size:.82rem;cursor:pointer;color:'+(tabGB==='abiertas'?'#dc2626':'#374151')+'">🔴 Abiertas ('+abiertasGB.length+')</button>'
+      +'<button onclick="window._calTab2=\'cerradas\';renderMisOrdenes()" style="flex:1;padding:8px;border-radius:8px;border:2px solid '+(tabGB==='cerradas'?'#16a34a':'#e5e7eb')+';background:'+(tabGB==='cerradas'?'#dcfce7':'#fff')+';font-weight:700;font-size:.82rem;cursor:pointer;color:'+(tabGB==='cerradas'?'#16a34a':'#374151')+'">✅ Cerradas ('+cerradasGB.length+')</button>'
+      +'</div>';
+    var listaGB=tabGB==='aprobar'?porAprobarGB:tabGB==='conciliar'?porConciliarGB:tabGB==='abiertas'?abiertasGB:cerradasGB;
+    if(!listaGB.length){
+      lDiv.innerHTML='<div class="card text-center" style="padding:40px"><div style="font-size:48px">'+(tabGB==='aprobar'?'✅':'📋')+'</div><div style="font-weight:700;margin-top:12px">Sin anormalidades en este estado</div></div>';
+    } else {
+      lDiv.innerHTML=listaGB.map(function(o){
+        var isPorAprobar=o.estado==='pre_cierre';
+        return '<div class="ot-card" style="border-left:4px solid #dc2626;margin-bottom:8px" onclick="showDetalle(\''+o.id+'\')">'
+          +'<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px">'
+          +'<span style="font-size:11px;color:#dc2626;font-weight:700">'+o.id+'</span>'
+          +'<span class="badge badge-'+(o.estado||'abierta')+'">'+(o.estado||'abierta')+'</span>'
+          +'</div>'
+          +'<div style="font-family:Nunito,sans-serif;font-size:14px;font-weight:800">'+(o.linea||o.area||'—')+'</div>'
+          +'<div style="font-size:12px;color:var(--txt2)">'+(o.componente||o.detalle||'—').substring(0,50)+'</div>'
+          +'<div style="font-size:11px;color:#6b7280;margin-top:3px">🙋 Levantó: '+(o.levantadoPor||'—')+'</div>'
+          +'<div style="font-size:11px;color:#6b7280;margin-top:2px">Prio '+(o.prioridad||'—')+' · 👨‍🔧 '+(o.tecnicoNombre||'Sin asignar')+'</div>'
+          +(isPorAprobar?'<div style="display:flex;gap:6px;margin-top:8px">'
+            +'<button onclick="event.stopPropagation();aprobarCierre(\''+o.id+'\')" style="flex:1;padding:9px;background:#16a34a;color:#fff;border:none;border-radius:8px;font-size:.82rem;font-weight:700;cursor:pointer">✅ Aprobar cierre</button>'
+            +'<button onclick="event.stopPropagation();rechazarCierre(\''+o.id+'\')" style="flex:1;padding:9px;background:#7f1d1d;color:#fff;border:none;border-radius:8px;font-size:.82rem;font-weight:700;cursor:pointer">❌ Rechazar</button>'
+            +'</div>':'')
+          +'</div>';
+      }).join('');
+    }
+    return;
+  }
   const isAdmin=r==='admin'||r==='super';
   const tecs=getTecnicos();
   const años=[2025,2026,2027,2028,2029,2030,2031,2032,2033,2034,2035,2036];
@@ -39440,6 +39502,14 @@ function nombreRolCustom(rol){var r=ROLES_CUSTOM.find(function(x){return x.id===
 function nivelPermisoRol(rolId,featureKey){
   var p=PERMISOS_ROL.find(function(x){return x.rol_id===rolId&&x.feature_key===featureKey;});
   return p?p.nivel:'ninguno';
+}
+// Identifica al rol personalizado "Gerente Bodega" por su nombre (sin
+// importar mayúsculas/acentos/espacios), para la vista especial de
+// renderMisOrdenes() que ve todas las PM02 de los usuarios Supply.
+function _esRolGerenteBodega(rol){
+  if(!rolEsCustom(rol)) return false;
+  var n=(nombreRolCustom(rol)||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
+  return n==='gerentebodega';
 }
 
 // Opciones <option> de roles personalizados, para anexar a los <select> de
