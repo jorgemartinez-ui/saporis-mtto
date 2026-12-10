@@ -6609,6 +6609,49 @@ function renderMisOrdenes(){
     lDiv.innerHTML=listaL.length?listaL.map(function(o){return renderOTCard(o);}).join(''):'<p style="color:var(--txt3);font-size:13px;text-align:center;padding:20px">Sin registros en esta categoría</p>';
     return;
   }
+  if(r==='administrativo'||r==='supply'){
+    // Mismo estilo de pestañas que Calidad (a petición de Jorge 2026-12-10) --
+    // mismo alcance de siempre (solo sus propias PM02), nada más cambia cómo
+    // se ven. No se toca tecnico/admin/super/roles personalizados.
+    var misAnomAS=ORDENES.filter(function(o){
+      return o.tipo==='PM02'&&o.levantadoId===currentUser.id;
+    }).sort(function(a,b){return (b.ts||0)-(a.ts||0);});
+    var porAprobarAS=misAnomAS.filter(function(o){return o.estado==='pre_cierre';});
+    var porConciliarAS=misAnomAS.filter(function(o){return o.estado==='conciliar';});
+    var abiertasAS=misAnomAS.filter(function(o){return o.estado==='abierta'||o.estado==='en_espera';});
+    var cerradasAS=misAnomAS.filter(function(o){return o.estado==='cerrada';});
+    if(!window._calTab2) window._calTab2='aprobar';
+    var tabAS=window._calTab2;
+    fDiv.innerHTML='<div style="font-family:Nunito,sans-serif;font-size:15px;font-weight:800;color:#dc2626;margin-bottom:10px">🔴 Mis Anormalidades</div>'
+      +'<div style="display:flex;gap:6px;margin-bottom:10px">'
+      +'<button onclick="window._calTab2=\'aprobar\';renderMisOrdenes()" style="flex:1;padding:8px;border-radius:8px;border:2px solid '+(tabAS==='aprobar'?'#7c3aed':'#e5e7eb')+';background:'+(tabAS==='aprobar'?'#ede9fe':'#fff')+';font-weight:700;font-size:.82rem;cursor:pointer;color:'+(tabAS==='aprobar'?'#7c3aed':'#374151')+'">⏳ Por Aprobar ('+porAprobarAS.length+')</button>'
+      +(porConciliarAS.length?'<button onclick="window._calTab2=\'conciliar\';renderMisOrdenes()" style="flex:1;padding:8px;border-radius:8px;border:2px solid '+(tabAS==='conciliar'?'#7c3aed':'#e5e7eb')+';background:'+(tabAS==='conciliar'?'#ede9fe':'#fff')+';font-weight:700;font-size:.82rem;cursor:pointer;color:'+(tabAS==='conciliar'?'#7c3aed':'#374151')+'">🤝 Conciliar ('+porConciliarAS.length+')</button>':'')
+      +'<button onclick="window._calTab2=\'abiertas\';renderMisOrdenes()" style="flex:1;padding:8px;border-radius:8px;border:2px solid '+(tabAS==='abiertas'?'#dc2626':'#e5e7eb')+';background:'+(tabAS==='abiertas'?'#fee2e2':'#fff')+';font-weight:700;font-size:.82rem;cursor:pointer;color:'+(tabAS==='abiertas'?'#dc2626':'#374151')+'">🔴 Abiertas ('+abiertasAS.length+')</button>'
+      +'<button onclick="window._calTab2=\'cerradas\';renderMisOrdenes()" style="flex:1;padding:8px;border-radius:8px;border:2px solid '+(tabAS==='cerradas'?'#16a34a':'#e5e7eb')+';background:'+(tabAS==='cerradas'?'#dcfce7':'#fff')+';font-weight:700;font-size:.82rem;cursor:pointer;color:'+(tabAS==='cerradas'?'#16a34a':'#374151')+'">✅ Cerradas ('+cerradasAS.length+')</button>'
+      +'</div>';
+    var listaAS=tabAS==='aprobar'?porAprobarAS:tabAS==='conciliar'?porConciliarAS:tabAS==='abiertas'?abiertasAS:cerradasAS;
+    if(!listaAS.length){
+      lDiv.innerHTML='<div class="card text-center" style="padding:40px"><div style="font-size:48px">'+(tabAS==='aprobar'?'✅':'📋')+'</div><div style="font-weight:700;margin-top:12px">Sin anormalidades en este estado</div></div>';
+    } else {
+      lDiv.innerHTML=listaAS.map(function(o){
+        var isPorAprobar=o.estado==='pre_cierre';
+        return '<div class="ot-card" style="border-left:4px solid #dc2626;margin-bottom:8px" onclick="showDetalle(\''+o.id+'\')">'
+          +'<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px">'
+          +'<span style="font-size:11px;color:#dc2626;font-weight:700">'+o.id+'</span>'
+          +'<span class="badge badge-'+(o.estado||'abierta')+'">'+(o.estado||'abierta')+'</span>'
+          +'</div>'
+          +'<div style="font-family:Nunito,sans-serif;font-size:14px;font-weight:800">'+(o.linea||o.area||'—')+'</div>'
+          +'<div style="font-size:12px;color:var(--txt2)">'+(o.componente||o.detalle||'—').substring(0,50)+'</div>'
+          +'<div style="font-size:11px;color:#6b7280;margin-top:3px">Prio '+(o.prioridad||'—')+' · 👨‍🔧 '+(o.tecnicoNombre||'Sin asignar')+'</div>'
+          +(isPorAprobar?'<div style="display:flex;gap:6px;margin-top:8px">'
+            +'<button onclick="event.stopPropagation();aprobarCierre(\''+o.id+'\')" style="flex:1;padding:9px;background:#16a34a;color:#fff;border:none;border-radius:8px;font-size:.82rem;font-weight:700;cursor:pointer">✅ Aprobar cierre</button>'
+            +'<button onclick="event.stopPropagation();rechazarCierre(\''+o.id+'\')" style="flex:1;padding:9px;background:#7f1d1d;color:#fff;border:none;border-radius:8px;font-size:.82rem;font-weight:700;cursor:pointer">❌ Rechazar</button>'
+            +'</div>':'')
+          +'</div>';
+      }).join('');
+    }
+    return;
+  }
   const isAdmin=r==='admin'||r==='super';
   const tecs=getTecnicos();
   const años=[2025,2026,2027,2028,2029,2030,2031,2032,2033,2034,2035,2036];
