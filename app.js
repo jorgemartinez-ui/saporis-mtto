@@ -3295,6 +3295,16 @@ function abrirCierrePM03(id){
               }).join('')
             +'</div>'
             +'<div id="pm3-aviso-baja-'+a.id+'" style="background:#fee2e2;border-radius:6px;padding:6px 8px;font-size:.75rem;color:#dc2626;margin-bottom:6px;display:'+(curF==='BAJA'?'block':'none')+'">⚠️ Se notificó a los administradores para dar de baja este equipo del Cementerio de Equipos</div>'
+            // Comentario -- faltaba este campo por completo (bug reportado por Jorge
+            // 2026-12-11): la validación de abajo exigía comentario en CUALQUIER
+            // actividad de Cementerio con estado ya elegido (Sigue o Baja), pero
+            // nunca se pintaba el <textarea> para capturarlo -- era imposible de
+            // cumplir. Solo se pide y se muestra cuando se da de baja (igual que el
+            // resto del protocolo: "Bien"/"Sigue" no necesita comentario).
+            +'<div id="pm3-com-wrap-'+a.id+'" style="display:'+(curF==='BAJA'?'block':'none')+'">'
+            +'<div style="font-size:.72rem;font-weight:700;color:#dc2626;margin-bottom:3px">Comentario <span style="color:#dc2626">*</span></div>'
+            +'<textarea id="pm3-com-'+a.id+'" class="form-control" rows="2" placeholder="Motivo de la baja..." oninput="pm3SaveCache(\''+id+'\')" style="padding:7px;font-size:.82rem;resize:none">'+com+'</textarea>'
+            +'</div>'
           )
           : (
             // Estado inicial
@@ -3620,8 +3630,13 @@ function confirmarCierrePM03(id){
       if(!ef) faltanEstadoFinal.push(a.id);
       // Comentario obligatorio solo si el Estado Final NO es "Bien" (Regular o
       // Reprogramar) — si quedó "Bien" el comentario es opcional, se puede llenar
-      // pero no bloquea el guardado/firma.
-      if(!_esPasoLoto(a)&&ef!=='B'&&!comentariosActs[a.id]) faltanComentarios.push(a.id);
+      // pero no bloquea el guardado/firma. En Cementerio de Equipos el equivalente
+      // a "Bien" es "Sigue" (nunca exige comentario); solo "Dar de baja" lo exige
+      // -- antes se exigía con cualquier estado y el campo ni siquiera existía en
+      // pantalla, dejando el guardado bloqueado sin salida (bug reportado por
+      // Jorge 2026-12-11).
+      var _reqComentario=a.esCementerio?(ef==='BAJA'):(ef!=='B');
+      if(!_esPasoLoto(a)&&_reqComentario&&!comentariosActs[a.id]) faltanComentarios.push(a.id);
 
       // Si estado final es C → generar PM03 específica para esa actividad (sin técnico = Por Asignar)
       if(ef==='C'){
@@ -12985,7 +13000,10 @@ function _pm3ChecklistCompleto(p,proto){
   proto.actividades.forEach(function(a){
     var ef=(p.actividadesEstadoFinal||{})[a.id]||'';
     if(!ef){faltanEstado.push(a.id);return;}
-    if(!_esPasoLoto(a)&&ef!=='B'&&!((p.comentariosActividades||{})[a.id]||'').trim()) faltanComentario.push(a.id);
+    // En Cementerio de Equipos el equivalente a "Bien" es "Sigue" -- solo "Dar de
+    // baja" exige comentario (mismo criterio que la validación de guardar avance).
+    var _reqComentario=a.esCementerio?(ef==='BAJA'):(ef!=='B');
+    if(!_esPasoLoto(a)&&_reqComentario&&!((p.comentariosActividades||{})[a.id]||'').trim()) faltanComentario.push(a.id);
     if(a.medicion){
       var mv=(p.medicionesActividades||{})[a.id]||[];
       var completos=mv.length===3&&mv.every(function(v){return v&&v.referencia!=null&&v.medido!=null&&!isNaN(v.referencia)&&!isNaN(v.medido);});
@@ -23205,13 +23223,20 @@ function mostrarOpcionesAtencion(){
   document.body.appendChild(modal);
 }
 function guardarAtencionTemporal(){
-  var hrs=pmState.horasCierre||0;
-  if(hrs<=0){showAlert('Las horas se calculan automáticamente — verifica hora inicio y fin','error');return;}
   var tipo=atencionState.tipoPM||'PM01';
-  var idPM=genID(tipo),idPM3=genID('PM03');
   var tr=null,mttr=null;
   if(atencionState.horaLlamado&&atencionState.horaInicio)tr=Math.round((atencionState.horaInicio-atencionState.horaLlamado)/60000);
   if(atencionState.horaInicio&&atencionState.horaEntrega)mttr=Math.round((atencionState.horaEntrega-atencionState.horaInicio)/60000);
+  // Horas invertidas: SIEMPRE calculadas de hora inicio/fin de esta atención
+  // (antes se leía pmState.horasCierre, una variable global que quedaba
+  // pegada del último cierre normal hecho en la sesión -- caso real
+  // reportado por Jorge 2026-12-11: PM01 con inicio=fin pero "2 h"
+  // invertidas, que en realidad eran de otra orden cerrada antes). Si
+  // inicio y fin quedaron iguales (no se tocó el tiempo real), mttr sale 0
+  // y el candado de abajo bloquea el guardado pidiendo corregir la hora.
+  var hrs=(mttr!=null)?parseFloat((mttr/60).toFixed(2)):0;
+  if(hrs<=0){showAlert('Las horas se calculan automáticamente — verifica hora inicio y fin','error');return;}
+  var idPM=genID(tipo),idPM3=genID('PM03');
   var ot={id:idPM,tipo,area:'productiva',linea:atencionState.lineaDisplay||'—',componente:atencionState.componente||'—',prioridad:'A',tipoAnormalidad:'Paro Menor',colorOT:tipo==='PM02'?'rojo':null,detalle:atencionState.falla||'Atención a línea',causaRaiz:atencionState.causaRaiz,foto:null,fotos:(atencionState.fotos&&atencionState.fotos.length)?atencionState.fotos:undefined,tecnicoAsignado:currentUser.id,tecnicoNombre:currentUser.nombre,levantadoPor:nombreEfectivo(),levantadoId:currentUser.id,rolLevantador:currentUser.rol,ts:Date.now(),fecha:atencionState.fecha||todayStr(),esAtencion:true,turno:getTurno(),estado:'cerrada',semana:currentWeek(),año:currentYear(),horaLlamado:atencionState.horaLlamado,horaInicio:atencionState.horaInicio,horaEntrega:atencionState.horaEntrega,tiempoRespuesta:tr,mttr,liderPM04:atencionState.liderPM04||null,refaccionesUsadas:atencionState.refacciones||'',horasCierre:hrs,observacionesCierre:'Resuelta temporalmente. PM03 generada: '+idPM3,cerradaTs:Date.now(),cerradaPor:nombreEfectivo(),esResueltaTemporal:true,pm03Definitiva:idPM3,historialReasignacion:[],historialModificacion:[]};
   // Igual que guardarRessueltaTemporalmente(): la PM03 de solución definitiva debe
   // nacer SIN asignar y sin semana, para que caiga en el botón PM03 'Por Asignar' y
@@ -24276,6 +24301,8 @@ function pm3SetEstadoCementerio(pmId, actId, estado){
   });
   var aviso=document.getElementById('pm3-aviso-baja-'+actId);
   if(aviso) aviso.style.display=estado==='BAJA'?'block':'none';
+  var comWrap=document.getElementById('pm3-com-wrap-'+actId);
+  if(comWrap) comWrap.style.display=estado==='BAJA'?'block':'none';
 
   if(estado==='BAJA'&&previo!=='BAJA'){
     var proto=_pm3ProtocoloEfectivo(p);
