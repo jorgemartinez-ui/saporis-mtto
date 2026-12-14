@@ -42281,6 +42281,13 @@ function _pm3AvisarLineasHuerfanas(){
     // servicios/instalaciones) — comparar sus líneas contra estos 5 catálogos
     // siempre las marca como huérfanas aunque estén bien, así que se excluyen.
     if(p.area==='otras') return;
+    // Ignorar PM03 ya cerradas (pedido por Jorge 2026-12-14): son historial de
+    // líneas que se eliminaron/renombraron del catálogo a propósito (ej. "Fase
+    // 1" ahora es "Sistema de filtración de agua fase 1") -- sin este filtro
+    // se seguían marcando como huérfanas para siempre aunque ya no quedara
+    // nada pendiente con esa línea. Solo avisa si queda alguna SIN cerrar
+    // (abierta/reprogramada/etc.) con esa línea -- esas sí hay que resolverlas.
+    if(p.estado==='cerrada') return;
     vistos[p.linea]=true;
     if(catalogo.indexOf(p.linea)<0) huerfanas.push(p.linea);
   });
