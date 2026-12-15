@@ -16478,10 +16478,29 @@ function syncSupabase(){
     if(document.getElementById('dor-content')) renderDOR();
     };
     if(!localSoloPM03Todas.length){ _continuarSyncPM03([],false); return; }
-    _pm03IdsBorrados(localSoloPM03Todas.map(function(p){return p.id;})).then(function(borradas){
-      if(borradas===null){ _continuarSyncPM03(localSoloPM03Todas,false); return; }
-      var quedan=localSoloPM03Todas.filter(function(p){return !borradas.has(p.id);});
-      if(quedan.length<localSoloPM03Todas.length) console.log('Descartando '+(localSoloPM03Todas.length-quedan.length)+' PM03 locales ya borradas en el servidor');
+    // Memoria permanente (por dispositivo) de IDs ya confirmados como borrados
+    // alguna vez contra Supabase -- pedido por Jorge 2026-12-15: con señal
+    // débil, el chequeo de red de abajo (_pm03IdsBorrados) puede fallar, y
+    // antes eso hacía que se conservaran A CIEGAS todas las PM03 locales sin
+    // verificar, revivicando para siempre cosas que ya se habían borrado del
+    // servidor hace semanas. Ahora, lo que ya se confirmó una vez como borrado
+    // se descarta aquí mismo sin necesitar red nunca más -- solo lo nunca
+    // verificado queda sujeto al chequeo de red (y, si ese falla, se sigue
+    // conservando por seguridad, igual que antes).
+    var _pm3BorradasCacheSet=new Set(loadDB('pm03_borradas_cache',[]));
+    var _pm3YaConfirmados=localSoloPM03Todas.filter(function(p){return _pm3BorradasCacheSet.has(p.id);});
+    var _pm3PorVerificar=localSoloPM03Todas.filter(function(p){return !_pm3BorradasCacheSet.has(p.id);});
+    if(_pm3YaConfirmados.length) console.log('Descartando '+_pm3YaConfirmados.length+' PM03 ya confirmadas como borradas en sesiones anteriores (sin red)');
+    if(!_pm3PorVerificar.length){ _continuarSyncPM03([],false); return; }
+    _pm03IdsBorrados(_pm3PorVerificar.map(function(p){return p.id;})).then(function(borradas){
+      if(borradas===null){ _continuarSyncPM03(_pm3PorVerificar,false); return; }
+      var quedan=_pm3PorVerificar.filter(function(p){return !borradas.has(p.id);});
+      if(quedan.length<_pm3PorVerificar.length) console.log('Descartando '+(_pm3PorVerificar.length-quedan.length)+' PM03 locales ya borradas en el servidor');
+      if(borradas.size){
+        var _cacheGuardar=new Set(loadDB('pm03_borradas_cache',[]));
+        borradas.forEach(function(id){ _cacheGuardar.add(id); });
+        saveDB('pm03_borradas_cache',Array.from(_cacheGuardar));
+      }
       _continuarSyncPM03(quedan,true,borradas);
     });
   }).catch(function(){_syncPantallaFallo('pm03',_sincronizarPM03Plan);});
