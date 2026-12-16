@@ -2322,7 +2322,14 @@ function confirmarCierre(){
     });
   }
   _standbyFinalizarUsados(otCerrandoId);
-  saveDB('ordenes',ORDENES);saveOrdenSupa(o);cerrarModal('modal-cierre');showAlert('✅ Orden cerrada');showDetalle(otCerrandoId);
+  saveDB('ordenes',ORDENES);saveOrdenSupa(o);
+  // Refrescar la lista (Mis Pendientes / PM02 por Asignar / etc.) detrás del
+  // detalle que se va a mostrar -- antes solo se actualizaba al re-entrar a la
+  // pantalla o con la siguiente sincronización automática, así que un cierre
+  // no se veía reflejado hasta salir y volver a entrar (pedido por Jorge
+  // 2026-12-16). _repintarOrdenesSegunVista ya sabe qué vista repintar.
+  _repintarOrdenesSegunVista();
+  cerrarModal('modal-cierre');showAlert('✅ Orden cerrada');showDetalle(otCerrandoId);
 }
 function abrirReasignacion(id){
   reasignandoId=id;
@@ -22802,6 +22809,9 @@ function confirmarPreCierre(){
       o.id
     );
   }
+  // Refrescar la lista detrás del detalle (ver nota en confirmarCierre,
+  // pedido por Jorge 2026-12-16).
+  _repintarOrdenesSegunVista();
   cerrarModal('modal-cierre');
   showAlert('✅ Pre-cierre registrado — esperando aprobación del operador');
   showDetalle(otCerrandoId);
@@ -22829,6 +22839,9 @@ function aprobarCierre(id){
   // Mismo motivo que en confirmarPreCierre: saveOrdenSupa sí tiene cola de
   // reintento si falla por conexión, supabaseStatePatch no.
   saveOrdenSupa(o);
+  // Refrescar la lista detrás del detalle (ver nota en confirmarCierre,
+  // pedido por Jorge 2026-12-16).
+  _repintarOrdenesSegunVista();
   showAlert('✅ Anormalidad aprobada y cerrada');
   showDetalle(id);
 }
@@ -26193,7 +26206,10 @@ function confirmarLiberarPM03ConCom(id){
     saveDB('pm03_plan',PM03_PLAN);
     savePM03Supa(p);
     showAlert('✅ PM03 liberada — enviada a Producción');
-    showMisOrdenes();
+    // Regresar a la lista de pendientes de liberación de Calidad (en vez de "Mis
+    // Órdenes", que no tiene nada que ver) -- mismo patrón que Producción y Admin,
+    // que sí regresan a su propia cola (pedido por Jorge 2026-12-16).
+    showLiberacionMtto();
   });
 }
 
