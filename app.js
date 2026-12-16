@@ -6930,9 +6930,9 @@ function supaFetch(t,m,b,p){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usan
     var headers2={'apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY,'Content-Type':'application/json','Accept':'application/json'};
     if(m==='POST')headers2['Prefer']='resolution=merge-duplicates,return=representation';else if(m==='PATCH'||m==='DELETE')headers2['Prefer']='return=representation';
     var o2={method:m||'GET',headers:headers2};if(b)o2.body=JSON.stringify(b);
-    return fetch(url,o2).then(function(r2){return _supaFetchHandleResponse(r2,t);});
+    return fetch(url,o2).then(function(r2){return _supaFetchHandleResponse(r2,t,m);});
   }
-  return _supaFetchHandleResponse(r,t);
+  return _supaFetchHandleResponse(r,t,m);
   }).catch(function(e){console.error('supaFetch catch:',e);return null;});
   // Cola de reintento genérica: cualquier escritura (POST/PATCH/DELETE) que
   // falle -- sea por error de red o por respuesta no-ok -- queda pendiente en
@@ -7002,7 +7002,7 @@ function supaFetchPaginado(t,paramsBase,tamBloque){
   }
   return siguienteBloque(0);
 }
-function _supaFetchHandleResponse(r,t){
+function _supaFetchHandleResponse(r,t,m){
   if(!r.ok){return r.text().then(function(txt){console.error('supaFetch error ['+t+']:',txt);return null;});}
   // PATCH/DELETE normalmente responden 204 sin cuerpo — antes se intentaba leer ese
   // cuerpo vacío como JSON, lo cual truena y caía al catch de abajo, reportando un
@@ -7021,8 +7021,15 @@ function _supaFetchHandleResponse(r,t){
       // con buena señal podía "guardarse" sin haber tocado nada en la base (caso
       // real Ángel Muratalla / PM02-261118-6088, reportado por Jorge 2026-12-15).
       // Ahora un arreglo vacío se trata como fallo real (null), con su reintento
-      // normal -- igual que cualquier otro fallo.
-      if(Array.isArray(data)&&data.length===0) return null;
+      // normal -- igual que cualquier otro fallo. IMPORTANTE: esto solo debe
+      // aplicar a PATCH/DELETE -- un GET (o POST) que legítimamente no encuentra
+      // ninguna fila (ej. "Mis Pendientes" sin nada abierto, un filtro que da
+      // cero resultados) también responde un arreglo vacío, y NO es un fallo.
+      // Sin este filtro por método, ese caso se confundía con un fallo real y
+      // mandaba pantallas enteras (Mis Pendientes, Consultar OT, Plan Mtto) a
+      // "Sin conexión" aunque hubiera buena señal, sin que "Reintentar" lo
+      // arreglara nunca (bug reportado por Jorge 2026-12-16).
+      if((m==='PATCH'||m==='DELETE')&&Array.isArray(data)&&data.length===0) return null;
       return data;
     }catch(e){ return true; }
   });
@@ -24565,6 +24572,13 @@ function pm3ToggleHerrOut(val){
 // ================================================================
 
 // Guardar estado actual del formulario en cache
+// Debounce para el guardado LOCAL (localStorage) del borrador de PM03 -- antes
+// se guardaba la tabla pm03_plan COMPLETA (15,000+ registros) en cada tecla que
+// se escribía en cualquier campo de esta pantalla, lo que la volvía lenta y se
+// trababa al escribir, y empeora conforme crece el historial (pedido por Jorge
+// 2026-12-16). Ahora se espera 10 segundos sin escribir antes de guardar local,
+// igual que ya se hacía con el guardado en Supabase (ver pm3SaveCacheSupa).
+var _pm3LocalSaveTimer=null;
 function pm3SaveCache(pmId){
   var p=PM03_PLAN.find(function(x){return x.id===pmId;});
   if(!p) return;
@@ -24599,7 +24613,8 @@ function pm3SaveCache(pmId){
   if(grasaEl) p.grasaAceite=grasaEl.value;
   if(window._pm3HerrOut==='si'||window._pm3HerrOut==='no') p.herramientaSalida=window._pm3HerrOut;
   p._draftTs=Date.now();
-  saveDB('pm03_plan',PM03_PLAN);
+  if(_pm3LocalSaveTimer) clearTimeout(_pm3LocalSaveTimer);
+  _pm3LocalSaveTimer=setTimeout(function(){saveDB('pm03_plan',PM03_PLAN);},10000);
   // Guardar borrador en Supabase (debounced 3 segundos)
   pm3SaveCacheSupa(pmId);
 }
