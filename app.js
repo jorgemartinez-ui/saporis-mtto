@@ -6912,7 +6912,7 @@ function _supaUsandoTokenReal(){
   return !!(supaSession&&supaSession.access_token&&supaSession.expires_at&&supaSession.expires_at>Date.now()+30000);
 }
 
-function supaFetch(t,m,b,p){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usandoToken=_supaUsandoTokenReal();var headers={'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':'application/json','Accept':'application/json'};if(m==='POST')headers['Prefer']='resolution=merge-duplicates,return=representation';var o={method:m||'GET',headers:headers};if(b)o.body=JSON.stringify(b);
+function supaFetch(t,m,b,p){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usandoToken=_supaUsandoTokenReal();var headers={'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':'application/json','Accept':'application/json'};if(m==='POST')headers['Prefer']='resolution=merge-duplicates,return=representation';else if(m==='PATCH'||m==='DELETE')headers['Prefer']='return=representation';var o={method:m||'GET',headers:headers};if(b)o.body=JSON.stringify(b);
   var _esEscritura=(m==='POST'||m==='PATCH'||m==='DELETE');
   var _resultado=fetch(url,o).then(function(r){
   if(r.status===401&&usandoToken){
@@ -6921,7 +6921,7 @@ function supaFetch(t,m,b,p){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usan
     // desactivado esto nunca deberia fallar tampoco.
     console.warn('supaFetch ['+t+']: token real dio 401, reintentando con llave publica');
     var headers2={'apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY,'Content-Type':'application/json','Accept':'application/json'};
-    if(m==='POST')headers2['Prefer']='resolution=merge-duplicates,return=representation';
+    if(m==='POST')headers2['Prefer']='resolution=merge-duplicates,return=representation';else if(m==='PATCH'||m==='DELETE')headers2['Prefer']='return=representation';
     var o2={method:m||'GET',headers:headers2};if(b)o2.body=JSON.stringify(b);
     return fetch(url,o2).then(function(r2){return _supaFetchHandleResponse(r2,t);});
   }
@@ -6966,6 +6966,21 @@ function _pm03IdsBorrados(ids){
     }).catch(function(){ fallo=true; });
   })).then(function(){ return fallo?null:encontrados; });
 }
+// Igual que _pm03IdsBorrados pero contra ordenes_borradas (tabla de auditoría
+// de DELETE en 'ordenes', poblada por trigger en Supabase -- pedido por Jorge
+// 2026-12-15, mismo patrón que pm03_borradas).
+function _ordenIdsBorrados(ids){
+  var bloques=[];
+  for(var i=0;i<ids.length;i+=150) bloques.push(ids.slice(i,i+150));
+  var encontrados=new Set();
+  var fallo=false;
+  return Promise.all(bloques.map(function(b){
+    return supaFetch('ordenes_borradas','GET',null,'select=id&id=in.('+b.join(',')+')').then(function(rows){
+      if(!Array.isArray(rows)){ fallo=true; return; }
+      rows.forEach(function(r){ encontrados.add(r.id); });
+    }).catch(function(){ fallo=true; });
+  })).then(function(){ return fallo?null:encontrados; });
+}
 function supaFetchPaginado(t,paramsBase,tamBloque){
   tamBloque=tamBloque||1000;
   var acumulado=[];
@@ -6990,7 +7005,19 @@ function _supaFetchHandleResponse(r,t){
   if(r.status===204) return true;
   return r.text().then(function(txt){
     if(!txt) return true;
-    try{ return JSON.parse(txt); }catch(e){ return true; }
+    try{
+      var data=JSON.parse(txt);
+      // supaFetch ahora pide return=representation en PATCH/DELETE (ver arriba):
+      // un PATCH/DELETE que no encontró NINGUNA fila con ese filtro (ej. id=eq.X)
+      // responde 200 con un arreglo VACÍO -- antes de pedir representation eso
+      // daba 204 igual que un éxito real, sin forma de distinguirlos. Un cierre
+      // con buena señal podía "guardarse" sin haber tocado nada en la base (caso
+      // real Ángel Muratalla / PM02-261118-6088, reportado por Jorge 2026-12-15).
+      // Ahora un arreglo vacío se trata como fallo real (null), con su reintento
+      // normal -- igual que cualquier otro fallo.
+      if(Array.isArray(data)&&data.length===0) return null;
+      return data;
+    }catch(e){ return true; }
   });
 }
 function supaUpsert(t,b){
@@ -16136,9 +16163,10 @@ function syncSupabase(){
     // el siguiente resync) -- eso fue justo lo que borró una anormalidad real
     // de calidad que llevaba más de una semana sin poder sincronizar. Ahora
     // nunca se descarta por antigüedad, solo se sigue reintentando.
-    var localSoloIds = localOrdenes.filter(function(l){
+    var localSoloIdsTodas = localOrdenes.filter(function(l){
       return !syncedIds.has(l.id);
     });
+    function _continuarSyncOrdenes(localSoloIds){
     // Reintentar guardar en Supabase las que no llegaron -- SOLO si este sync sí
     // tiene sesión real confirmada (_supaUsandoTokenReal). Si está corriendo con
     // la llave pública (degradada por RLS), un "no llegaron" aquí puede en
@@ -16229,6 +16257,32 @@ function syncSupabase(){
     // anormalidades calculados sobre un ORDENES todavía vacío o desactualizado.
     window._dorSyncOrdenesListo=true;
     if(document.getElementById('dor-content')) renderDOR();
+    }
+    if(!localSoloIdsTodas.length){ _continuarSyncOrdenes([]); return; }
+    // Memoria permanente (por dispositivo) de órdenes ya confirmadas como
+    // borradas alguna vez contra Supabase -- mismo patrón que pm03_borradas_cache
+    // (pedido por Jorge 2026-12-15): una orden local-solo (no vista en este
+    // fetch) antes siempre se trataba como "pendiente de subir" y se reintentaba
+    // resubir a ciegas (ver _continuarSyncOrdenes arriba); si en realidad ya la
+    // había borrado un super, no había forma de distinguirlo y se podía revivir.
+    // Ahora se descarta de una vez lo ya confirmado-borrado antes (sin necesitar
+    // red), y lo nunca verificado se checa contra ordenes_borradas.
+    var _ordBorradasCacheSet=new Set(loadDB('ordenes_borradas_cache',[]));
+    var _ordYaConfirmadas=localSoloIdsTodas.filter(function(o){return _ordBorradasCacheSet.has(o.id);});
+    var _ordPorVerificar=localSoloIdsTodas.filter(function(o){return !_ordBorradasCacheSet.has(o.id);});
+    if(_ordYaConfirmadas.length) console.log('Descartando '+_ordYaConfirmadas.length+' orden(es) ya confirmada(s) como borrada(s) en sesiones anteriores (sin red)');
+    if(!_ordPorVerificar.length){ _continuarSyncOrdenes([]); return; }
+    _ordenIdsBorrados(_ordPorVerificar.map(function(o){return o.id;})).then(function(borradas){
+      if(borradas===null){ _continuarSyncOrdenes(_ordPorVerificar); return; }
+      var quedan=_ordPorVerificar.filter(function(o){return !borradas.has(o.id);});
+      if(quedan.length<_ordPorVerificar.length) console.log('Descartando '+(_ordPorVerificar.length-quedan.length)+' orden(es) local(es) ya borrada(s) en el servidor');
+      if(borradas.size){
+        var _cacheGuardar=new Set(loadDB('ordenes_borradas_cache',[]));
+        borradas.forEach(function(id){ _cacheGuardar.add(id); });
+        saveDB('ordenes_borradas_cache',Array.from(_cacheGuardar));
+      }
+      _continuarSyncOrdenes(quedan);
+    });
   }).catch(function(){_syncPantallaFallo('ordenes',_sincronizarOrdenes);});
   }
   _sincronizarOrdenes();
@@ -16649,7 +16703,19 @@ function saveOrdenSupa(o,silencioso){
       return data;
     });
   }).catch(function(e){
+    // Falla real de red (ej. señal débil: el fetch ni siquiera llega a
+    // responder) -- antes esto solo se registraba en consola y se perdía
+    // para siempre, sin quedar pendiente de reintento en ningún lado (a
+    // diferencia de una respuesta HTTP de error, que sí se encolaba arriba).
+    // Por eso un cierre hecho con señal débil podía desaparecer sin dejar
+    // rastro ni aviso (pedido por Jorge 2026-12-15). Ahora se encola igual
+    // que una falla por respuesta no-ok, para que se reintente solo al
+    // recuperar señal (ver reintentarOrdenesSync).
     console.error('saveOrdenSupa CATCH:',e.message);
+    if(!silencioso) showErrorConexion();
+    var q=loadDB('supa_retry_queue',[]);
+    q.push({table:'ordenes',id:o.id,ts:Date.now()});
+    saveDB('supa_retry_queue',q);
   });
 }
 
