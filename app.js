@@ -5331,15 +5331,22 @@ function renderListaEd(titulo,key){
   var items=LISTAS[key]||[];
   var esLinea=key.indexOf('lineas_')===0;
   var isDraggingThis = _dragReorder && _dragReorder.containerId==='lista-ed-'+key;
+  var ocultasPreventivo=LISTAS.lineas_ocultas_preventivo||[];
   var rows=items.map(function(item,i){
     var isDragging = isDraggingThis && _dragReorder.idx===i;
+    var ocultaPrev=esLinea&&ocultasPreventivo.indexOf(item)>=0;
     return '<div data-drag-idx="'+i+'" style="display:flex;align-items:center;gap:4px;padding:4px 0;font-size:13px;border-bottom:1px solid #f3f4f6'+(isDragging?';opacity:.5':'')+'">'
       +'<span onpointerdown="liDragStart(event,\''+key+'\','+i+')" style="cursor:grab;color:#9ca3af;font-size:.9rem;touch-action:none;padding:0 2px">⠿</span>'
       +'<div style="display:flex;flex-direction:column;gap:1px">'
       +(i>0?'<button onclick="liMover(\''+key+'\','+i+',-1)" style="background:none;border:none;cursor:pointer;font-size:10px;line-height:1;color:#6b7280">▲</button>':'<span style="width:14px;display:inline-block"></span>')
       +(i<items.length-1?'<button onclick="liMover(\''+key+'\','+i+',1)" style="background:none;border:none;cursor:pointer;font-size:10px;line-height:1;color:#6b7280">▼</button>':'<span style="width:14px;display:inline-block"></span>')
       +'</div>'
-      +'<span style="flex:1">'+item+'</span>'
+      +'<span style="flex:1'+(ocultaPrev?';color:#9ca3af;text-decoration:line-through':'')+'">'+item+'</span>'
+      // Oculto de Plan Preventivo -- a petición de Jorge (2026-12-17): la línea
+      // sigue disponible siempre al levantar una PM (no se toca esta lista base),
+      // solo deja de ofrecerse en "Agregar PM03 manual". toggleOcultarLineaPreventivo
+      // bloquea el ocultamiento si hay PM03 no cerradas en esa línea.
+      +(esLinea?'<button onclick="toggleOcultarLineaPreventivo(\''+key+'\','+i+')" title="'+(ocultaPrev?'Oculta de Plan Preventivo -- clic para volver a mostrarla':'Ocultar de Plan Preventivo (sigue disponible al levantar una PM)')+'" style="padding:2px 6px;background:'+(ocultaPrev?'#fee2e2':'#f3f4f6')+';border:none;border-radius:4px;color:'+(ocultaPrev?'#b91c1c':'#6b7280')+';cursor:pointer;font-size:11px">'+(ocultaPrev?'🚫':'👁️')+'</button>':'')
       +(esLinea?'<button onclick="abrirMoverLinea(\''+key+'\','+i+')" title="Mover a otra área" style="padding:2px 6px;background:#e0f7fa;border:none;border-radius:4px;color:#0891b2;cursor:pointer;font-size:11px">↔️</button>':'')
       +'<button onclick="liEditar(\''+key+'\','+i+')" style="padding:2px 6px;background:#dbeafe;border:none;border-radius:4px;color:#1d4ed8;cursor:pointer;font-size:11px">✏️</button>'
       +'<button onclick="eliminarLI(\''+key+'\','+i+')" style="background:none;border:none;color:var(--rj);cursor:pointer;font-size:14px">🗑️</button>'
@@ -5404,6 +5411,32 @@ function liEditar(key,idx){
 }
 function agregarLI(key){const inp=document.getElementById('add-'+key);const val=inp?.value?.trim();if(!val){showAlert('Escribe el valor','error');return;}if(!LISTAS[key])LISTAS[key]=[];LISTAS[key].push(val);saveListas();inp.value='';renderAdminListas(document.getElementById('admin-content'));showAlert('✅ Opción agregada');}
 function eliminarLI(key,idx){if(!confirm('¿Eliminar?'))return;LISTAS[key].splice(idx,1);saveListas();renderAdminListas(document.getElementById('admin-content'));}
+// Ocultar/mostrar una línea del Plan Preventivo sin eliminarla del catálogo --
+// a petición de Jorge (2026-12-17): la línea debe seguir apareciendo al
+// levantar una PM (PM02), por eso NO se toca LISTAS[key]; solo se guarda su
+// nombre en una lista aparte (lineas_ocultas_preventivo) que "Agregar PM03
+// manual" filtra. No se permite ocultar si hay PM03 no cerradas (activas) en
+// esa línea -- primero hay que cerrarlas o reprogramarlas.
+function toggleOcultarLineaPreventivo(key,idx){
+  var nombre=(LISTAS[key]||[])[idx];
+  if(!nombre) return;
+  var ocultas=LISTAS.lineas_ocultas_preventivo||[];
+  var yaOculta=ocultas.indexOf(nombre)>=0;
+  if(!yaOculta){
+    var activas=(PM03_PLAN||[]).filter(function(p){return p.linea===nombre&&p.estado!=='cerrada';});
+    if(activas.length){
+      showAlert('⚠️ No se puede ocultar "'+nombre+'" del Plan Preventivo: hay '+activas.length+' PM03 activa(s) (no cerradas) en esta línea. Ciérralas o reprográmalas primero.','error');
+      return;
+    }
+    ocultas=ocultas.concat([nombre]);
+  } else {
+    ocultas=ocultas.filter(function(n){return n!==nombre;});
+  }
+  LISTAS.lineas_ocultas_preventivo=ocultas;
+  saveListas();
+  renderAdminListas(document.getElementById('admin-content'));
+  showAlert(yaOculta?'✅ "'+nombre+'" vuelve a estar disponible en Plan Preventivo':'🚫 "'+nombre+'" oculta de Plan Preventivo');
+}
 
 // ── TABLA DE VACACIONES (LFT) — editable, guardada en LISTAS.vacaciones_lft_bandas ──
 function _vacBandasLFT(){
@@ -6443,9 +6476,9 @@ function renderAdminPM03(cont){
     <div class="card-title mb8">➕ Agregar PM03 manual</div>
     <div class="form-group"><label class="form-label">Línea</label>
       <select class="form-control" id="p3-linea"><option value="">--</option>
-        <optgroup label="⚗️ Proceso">${(LISTAS.lineas_proceso||[]).map(l=>`<option>${l}</option>`).join('')}</optgroup>
-        <optgroup label="📦 Envasado">${(LISTAS.lineas_envasado||[]).map(l=>`<option>${l}</option>`).join('')}</optgroup>
-        <optgroup label="⚙️ Servicios">${(LISTAS.lineas_servicios||[]).map(l=>`<option>${l}</option>`).join('')}</optgroup>
+        <optgroup label="⚗️ Proceso">${(LISTAS.lineas_proceso||[]).filter(l=>!(LISTAS.lineas_ocultas_preventivo||[]).includes(l)).map(l=>`<option>${l}</option>`).join('')}</optgroup>
+        <optgroup label="📦 Envasado">${(LISTAS.lineas_envasado||[]).filter(l=>!(LISTAS.lineas_ocultas_preventivo||[]).includes(l)).map(l=>`<option>${l}</option>`).join('')}</optgroup>
+        <optgroup label="⚙️ Servicios">${(LISTAS.lineas_servicios||[]).filter(l=>!(LISTAS.lineas_ocultas_preventivo||[]).includes(l)).map(l=>`<option>${l}</option>`).join('')}</optgroup>
       </select></div>
     <div class="form-group"><label class="form-label">Componente</label><input type="text" class="form-control" id="p3-comp"></div>
     <div class="form-group"><label class="form-label">Actividad</label><textarea class="form-control" id="p3-act"></textarea></div>
