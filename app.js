@@ -16278,7 +16278,7 @@ function syncSupabase(){
     var localSoloIdsTodas = localOrdenes.filter(function(l){
       return !syncedIds.has(l.id);
     });
-    function _continuarSyncOrdenes(localSoloIds){
+    function _continuarSyncOrdenes(localSoloIds,soloConservar){
     // Reintentar guardar en Supabase las que no llegaron -- SOLO si este sync sí
     // tiene sesión real confirmada (_supaUsandoTokenReal). Si está corriendo con
     // la llave pública (degradada por RLS), un "no llegaron" aquí puede en
@@ -16287,7 +16287,14 @@ function syncSupabase(){
     // progreso que otro dispositivo ya había guardado (caso real PM02-261118-6088,
     // reportado por Jorge 2026-12-09). También se manda silencioso=true: esto
     // corre solo, en segundo plano, sin que nadie esté haciendo nada en pantalla.
-    if(localSoloIds.length && _supaUsandoTokenReal()){
+    // soloConservar=true: no se pudo confirmar contra ordenes_borradas si esta
+    // orden ya fue borrada (falló esa consulta) -- antes, en ese caso, igual se
+    // volvía a subir "por si acaso", que es justo lo que revivió de nuevo esta
+    // misma PM02-261118-6088 el 2026-12-21 (ya había sido borrada antes de que
+    // existiera ordenes_borradas, así que nunca se pudo confirmar). Ahora, sin
+    // confirmación, se conserva local nada más y se reintenta verificar en el
+    // siguiente sync -- nunca se sube a ciegas.
+    if(localSoloIds.length && _supaUsandoTokenReal() && !soloConservar){
       console.log('Reintentando sync de '+localSoloIds.length+' órdenes locales no sincronizadas');
       setTimeout(function(){
         localSoloIds.forEach(function(o){ saveOrdenSupa(o,true); });
@@ -16314,8 +16321,9 @@ function syncSupabase(){
     // Agregar órdenes locales no sincronizadas al array (pendientes de llegar a Supabase)
     }).concat(localSoloIds.map(function(l){
       // Intentar resync de estas órdenes -- mismo cuidado que arriba: solo con
-      // sesión real confirmada, y en silencio (ver nota arriba).
-      if(_supaUsandoTokenReal()) setTimeout(function(){ saveOrdenSupa(l,true); }, 500);
+      // sesión real confirmada, y en silencio (ver nota arriba). Tampoco aquí si
+      // soloConservar=true (no se pudo confirmar que no esté ya borrada).
+      if(_supaUsandoTokenReal()&&!soloConservar) setTimeout(function(){ saveOrdenSupa(l,true); }, 500);
       return l;
     }));
     // Releer localStorage justo antes de guardar: este sync pudo tardar varios
@@ -16385,7 +16393,14 @@ function syncSupabase(){
     if(_ordYaConfirmadas.length) console.log('Descartando '+_ordYaConfirmadas.length+' orden(es) ya confirmada(s) como borrada(s) en sesiones anteriores (sin red)');
     if(!_ordPorVerificar.length){ _continuarSyncOrdenes([]); return; }
     _ordenIdsBorrados(_ordPorVerificar.map(function(o){return o.id;})).then(function(borradas){
-      if(borradas===null){ _continuarSyncOrdenes(_ordPorVerificar); return; }
+      // No se pudo confirmar (falló la consulta a ordenes_borradas) -- antes se
+      // volvía a subir "por si acaso", y eso fue justo lo que revivió de nuevo
+      // PM02-261118-6088 (2026-12-21): esa orden se había borrado ANTES de que
+      // existiera ordenes_borradas, así que nunca se podrá confirmar, y con el
+      // comportamiento viejo se reintentaba subir cada vez que esta consulta
+      // fallaba. Ahora, sin confirmación, solo se conserva local (soloConservar)
+      // y se vuelve a intentar verificar en el siguiente sync -- nunca se sube.
+      if(borradas===null){ _continuarSyncOrdenes(_ordPorVerificar,true); return; }
       var quedan=_ordPorVerificar.filter(function(o){return !borradas.has(o.id);});
       if(quedan.length<_ordPorVerificar.length) console.log('Descartando '+(_ordPorVerificar.length-quedan.length)+' orden(es) local(es) ya borrada(s) en el servidor');
       if(borradas.size){
