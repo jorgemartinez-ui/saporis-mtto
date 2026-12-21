@@ -3692,7 +3692,10 @@ function confirmarCierrePM03(id){
   // (por compatibilidad, un protocolo sin este dato sigue exigiendo las 4 de siempre)
   var _firmasLbl={Operador:'Técnico Mantenimiento',Lider:'Líder Área',Calidad:'Inspector Calidad',Admin:'Coordinador de Mantenimiento'};
   var _firmasReqKeys=pm3FirmasRequeridas(proto).map(function(k){return k.charAt(0).toUpperCase()+k.slice(1);});
-  var _firmasFaltan=_firmasReqKeys.filter(function(k){return _firmasLbl[k]&&!p['firmaImg'+k];});
+  // 'firmaNombre'+k, no 'firmaImg'+k -- la imagen no viaja en la sincronización
+  // general y podía venir vacía en este dispositivo aunque la firma ya existiera
+  // (ver pm3ProgresoInfo / _pm3FirmaPendienteAntes, mismo criterio).
+  var _firmasFaltan=_firmasReqKeys.filter(function(k){return _firmasLbl[k]&&!p['firmaNombre'+k];});
   if(_firmasFaltan.length){
     pm3ShowError('Faltan firmas de autorización: '+_firmasFaltan.map(function(k){return _firmasLbl[k];}).join(', '));
     var _fc=document.getElementById('pm3-firmas-container');
@@ -13102,11 +13105,46 @@ function _pm3FirmaPendienteAntes(p,proto,campo){
   var pendientesAntes=reqs.filter(function(k){
     if(k===campo) return false;
     if(_PM3_FIRMA_RANGO[k]>=rango) return false; // solo cuentan las de rango anterior
-    var campoImg='firmaImg'+k.charAt(0).toUpperCase()+k.slice(1);
-    return !p[campoImg];
+    // Se revisa 'firmaNombre'+k (no 'firmaImg'+k) a propósito -- la imagen de la
+    // firma no viaja en la sincronización general (solo se trae puntual al abrir
+    // el detalle de ESA PM03), así que en este checklist 'firmaImg' podía venir
+    // vacío en este dispositivo aunque la firma sí existiera, y bloqueaba pedir
+    // de nuevo una firma ya puesta (ver pm3ProgresoInfo, mismo criterio, fix
+    // 2026-12-09; bug de firmas "que se desaparecen" reportado por Jorge 2026-12-21).
+    var campoNombre='firmaNombre'+k.charAt(0).toUpperCase()+k.slice(1);
+    return !p[campoNombre];
   });
   if(!pendientesAntes.length) return null;
   return pendientesAntes.map(function(k){return _PM3_FIRMA_LABEL[k];}).join(' y ');
+}
+
+// Autocompletado de nombres al firmar (pedido por Jorge 2026-12-21): lista de
+// nombres ya usados antes para firmar, compartida entre TODOS los dispositivos
+// vía Supabase (tabla pm03_firmantes_sugeridos), para que escribir "Ma" sugiera
+// "Maria Gonzalez" aunque ese nombre se haya escrito antes en otro celular.
+var _pm3FirmantesSugeridos=[];
+function _pm3CargarFirmantesSugeridos(){
+  supaFetch('pm03_firmantes_sugeridos','GET',null,'select=nombre&order=ultimo_uso.desc&limit=200').then(function(rows){
+    if(rows) _pm3FirmantesSugeridos=rows.map(function(r){return r.nombre;});
+  });
+}
+function _firmaNombreSugerir(val){
+  var box=document.getElementById('firma-nombre-sugerencias');
+  if(!box) return;
+  val=(val||'').trim().toLowerCase();
+  if(!val){ box.style.display='none'; box.innerHTML=''; return; }
+  var coincidencias=_pm3FirmantesSugeridos.filter(function(n){return n.toLowerCase().indexOf(val)===0;}).slice(0,8);
+  if(!coincidencias.length){ box.style.display='none'; box.innerHTML=''; return; }
+  box.innerHTML=coincidencias.map(function(n){
+    return '<div onmousedown="event.preventDefault();_firmaNombreElegir(\''+n.replace(/'/g,"\\'")+'\')" style="padding:8px 10px;cursor:pointer;font-size:.85rem;border-bottom:1px solid #f3f4f6">'+n+'</div>';
+  }).join('');
+  box.style.display='block';
+}
+function _firmaNombreElegir(nombre){
+  var inp=document.getElementById('firma-nombre-input');
+  if(inp) inp.value=nombre;
+  var box=document.getElementById('firma-nombre-sugerencias');
+  if(box){ box.style.display='none'; box.innerHTML=''; }
 }
 
 function abrirModalFirma(otId, campo){
@@ -13119,6 +13157,7 @@ function abrirModalFirma(otId, campo){
   if(_faltaAntes){showAlert('⚠️ Antes debe firmar: '+_faltaAntes,'error');return;}
   _firmaOtId=otId;
   _firmaCampo=campo;
+  _pm3CargarFirmantesSugeridos();
   var labels={operador:'Técnico Mantenimiento',lider:'Líder Área',calidad:'Inspector Calidad',admin:'Coordinador de Mantenimiento'};
   var p=_pChk;
   // Si esta PM03 ya se recorrió al menos una semana sin cerrarse (corte
@@ -13131,6 +13170,11 @@ function abrirModalFirma(otId, campo){
   modal.innerHTML='<div style="background:#fff;border-radius:16px;padding:20px;width:100%;max-width:420px;box-sizing:border-box">'
     +'<div style="font-family:Nunito,sans-serif;font-size:16px;font-weight:800;color:#1a3c5e;margin-bottom:4px">✍️ Firma — '+labels[campo]+'</div>'
     +'<div style="font-size:11px;color:#9ca3af;margin-bottom:12px">Firma con el dedo en el recuadro</div>'
+    +'<div style="margin-bottom:12px;position:relative">'
+    +'<label style="font-size:11px;font-weight:700;color:#374151;display:block;margin-bottom:4px">Nombre de quien firma</label>'
+    +'<input type="text" id="firma-nombre-input" class="form-control" autocomplete="off" placeholder="Escribe el nombre..." oninput="_firmaNombreSugerir(this.value)" style="padding:8px;font-size:.85rem">'
+    +'<div id="firma-nombre-sugerencias" style="position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 4px 10px rgba(0,0,0,.12);z-index:10;display:none;max-height:160px;overflow-y:auto"></div>'
+    +'</div>'
     +(requiereMotivo
       ?'<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:10px;margin-bottom:12px">'
         +'<label style="font-size:11px;font-weight:700;color:#92400e;display:block;margin-bottom:4px">⚠️ Esta PM03 se recorrió de semana sin cerrarse — motivo <span style="color:#dc2626">*obligatorio</span></label>'
@@ -13192,7 +13236,12 @@ function firmaGuardar(){
 
   var campo=_firmaCampo;
   var now=Date.now();
-  var nombre=currentUser.nombre;
+  // El nombre de quien firma ahora se escribe a mano (ya no se toma solo del
+  // usuario con sesión iniciada), pedido por Jorge 2026-12-21 -- puede firmar
+  // alguien distinto al que trae abierta la sesión en ese celular/tablet.
+  var nombreInput=document.getElementById('firma-nombre-input');
+  var nombre=nombreInput?nombreInput.value.trim():'';
+  if(!nombre){showAlert('Escribe el nombre de quien firma','error');return;}
   var proto=_pm3ProtocoloEfectivo(p);
   var _firmasReq=pm3FirmasRequeridas(proto);
 
@@ -13212,9 +13261,13 @@ function firmaGuardar(){
   // igual decía "✅ Firma guardada" y el técnico no se enteraba — hasta que alguien
   // volvía a entrar y la veía "desaparecida" porque el servidor nunca la tuvo. Ahora no
   // se toca nada local ni se cierra este recuadro hasta tener la confirmación real de Supabase.
-  var imgsProyectadas={operador:p.firmaImgOperador,lider:p.firmaImgLider,calidad:p.firmaImgCalidad,admin:p.firmaImgAdmin};
-  imgsProyectadas[campo]=imgData;
-  var todas=_firmasReq.every(function(k){return imgsProyectadas[k];});
+  // Se proyecta sobre 'firmaNombre' (no 'firmaImg') -- la imagen de otra firma ya
+  // puesta puede no estar todavía en este dispositivo (no viaja en la sync
+  // general), y eso hacía que "todas" diera falso aunque de verdad ya estuvieran
+  // completas, dejando el protocolo sin marcarse como completado.
+  var nombresProyectados={operador:p.firmaNombreOperador,lider:p.firmaNombreLider,calidad:p.firmaNombreCalidad,admin:p.firmaNombreAdmin};
+  nombresProyectados[campo]=nombre;
+  var todas=_firmasReq.every(function(k){return nombresProyectados[k];});
 
   var patch={};
   patch['firma_img_'+campo]=imgData;
@@ -13239,6 +13292,12 @@ function firmaGuardar(){
     if(motivoRecorrido!==null) p.motivoRecorrido=motivoRecorrido;
     if(todas) p.estadoFlujo='completado';
     saveDB('pm03_plan',PM03_PLAN);
+    // Guardar/actualizar este nombre en la lista compartida de sugerencias
+    // (autocompletado al firmar en cualquier dispositivo). on_conflict=nombre
+    // porque esa tabla hace el upsert por nombre (no por id autogenerado) --
+    // supaUpsert no sirve aquí porque siempre hace conflicto por id. No bloquea
+    // el flujo si falla -- la firma ya quedó guardada arriba.
+    supaFetch('pm03_firmantes_sugeridos','POST',{nombre:nombre,ultimo_uso:new Date().toISOString()},'on_conflict=nombre').catch(function(){});
 
     var m=document.getElementById('modal-firma-canvas');if(m)m.remove();
     showAlert('✅ Firma guardada'+(todas?' — Protocolo completo':''));
@@ -13265,8 +13324,9 @@ function renderFirmasPhysical(p,proto){
     // Mostrar esta firma si el protocolo la sigue pidiendo, O si ya se había
     // capturado antes (aunque después se haya quitado de "requeridas" en el
     // protocolo) — para que editar el protocolo nunca haga "desaparecer" una
-    // firma que el técnico ya dio.
-    var yaFirmada=!!p['firmaImg'+c.key.charAt(0).toUpperCase()+c.key.slice(1)];
+    // firma que el técnico ya dio. Se usa 'firmaNombre' (no 'firmaImg') por lo
+    // mismo que en _pm3FirmaPendienteAntes: la imagen no viaja en la sync general.
+    var yaFirmada=!!p['firmaNombre'+c.key.charAt(0).toUpperCase()+c.key.slice(1)];
     return _firmasReq.indexOf(c.key)>=0 || yaFirmada;
   });
   if(!campos.length){
@@ -13280,13 +13340,18 @@ function renderFirmasPhysical(p,proto){
     var img=p['firmaImg'+c.key.charAt(0).toUpperCase()+c.key.slice(1)];
     var nombre=p['firmaNombre'+c.key.charAt(0).toUpperCase()+c.key.slice(1)];
     var ts=p['firmaTs'+c.key.charAt(0).toUpperCase()+c.key.slice(1)];
-    var firmado=!!img;
+    // 'firmaNombre' (no 'firmaImg') decide si ya firmó -- la imagen no viaja en
+    // la sync general, solo se trae puntual al abrir esta PM03 (ver
+    // _pm3FetchFirmasPM03); si no se ha vuelto a traer en este dispositivo, se
+    // muestra el nombre igual (ya sí firmó) aunque el dibujo todavía no esté.
+    var firmado=!!nombre;
     html+='<div style="border:1px solid '+(firmado?'#86efac':'#e5e7eb')+';border-radius:10px;padding:10px;background:'+(firmado?'#f0fdf4':'#fff')+'">'
       +'<div style="font-size:10px;font-weight:800;color:#6b7280;margin-bottom:6px;text-transform:uppercase">'+c.label+'</div>'
       +(firmado
-        ?'<img src="'+img+'" style="width:100%;height:60px;object-fit:contain;border-radius:6px;background:#fff;border:1px solid #e5e7eb">'
+        ?(img?'<img src="'+img+'" style="width:100%;height:60px;object-fit:contain;border-radius:6px;background:#fff;border:1px solid #e5e7eb">'
+            :'<div style="height:60px;border-radius:6px;background:#fff;border:1px solid #e5e7eb;display:flex;align-items:center;justify-content:center;font-size:10px;color:#9ca3af;text-align:center;padding:4px">Firma registrada<br>(🔄 Actualizar para ver el dibujo)</div>')
           +'<div style="font-size:10px;color:#16a34a;font-weight:700;margin-top:4px">✅ '+nombre+'</div>'
-          +'<div style="font-size:9px;color:#9ca3af">'+(ts?new Date(ts).toLocaleDateString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'')+'</div>'
+          +'<div style="font-size:9px;color:#9ca3af">'+(ts?fmtDate(ts):'')+'</div>'
         :'<div style="height:60px;border:2px dashed #d1d5db;border-radius:6px;display:flex;align-items:center;justify-content:center">'
           +'<button onclick="abrirModalFirma(\''+p.id+'\',\''+c.key+'\')" style="padding:6px 12px;background:#1a3c5e;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">✍️ Firmar</button>'
           +'</div>'
@@ -13294,11 +13359,11 @@ function renderFirmasPhysical(p,proto){
       +'</div>';
   });
   html+='</div>';
-  var todas=campos.every(function(c){return p['firmaImg'+c.key.charAt(0).toUpperCase()+c.key.slice(1)];});
+  var todas=campos.every(function(c){return p['firmaNombre'+c.key.charAt(0).toUpperCase()+c.key.slice(1)];});
   if(todas){
     html+='<div style="margin-top:8px;padding:8px 12px;background:#dcfce7;border-radius:8px;font-size:12px;font-weight:700;color:#16a34a;text-align:center">✅ Protocolo completo — Todas las firmas recibidas</div>';
   } else {
-    var faltantes=campos.filter(function(c){return !p['firmaImg'+c.key.charAt(0).toUpperCase()+c.key.slice(1)];}).length;
+    var faltantes=campos.filter(function(c){return !p['firmaNombre'+c.key.charAt(0).toUpperCase()+c.key.slice(1)];}).length;
     html+='<div style="margin-top:8px;padding:8px 12px;background:#fef3c7;border-radius:8px;font-size:11px;color:#92400e;text-align:center">⏳ Faltan '+faltantes+' firma(s)</div>';
   }
   html+='</div>';
@@ -16334,7 +16399,7 @@ function syncSupabase(){
   }
   _sincronizarOrdenes();
   function _sincronizarPM03Plan(){
-  supaFetchPaginado('pm03_plan','order=semana.asc&select=actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,unidad_id',1000).then(function(rows){
+  supaFetchPaginado('pm03_plan','order=semana.asc&select=actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,unidad_id',1000).then(function(rows){
     if(!rows){_syncPantallaFallo('pm03',_sincronizarPM03Plan);return;}
     var localPM03=loadDB('pm03_plan',[]);
     // Preservar PM03 locales que NO llegaron a Supabase (save pendiente) y
@@ -16412,6 +16477,10 @@ function syncSupabase(){
         herramientaIngresada:r.herramienta_ingresada||(local?local.herramientaIngresada:null),
         herramientaSalida:r.herramienta_salida||(local?local.herramientaSalida:null),
         grasaAceite:r.grasa_aceite||(local?local.grasaAceite:null),
+        // usa_grasa (SI/NO) -- antes no se mandaba a Supabase (solo el texto
+        // grasaAceite), así que cada resync la borraba y volvía a pedir
+        // "¿Se usó Grasa/Aceite?" aunque ya se hubiera contestado (Jorge 2026-12-21).
+        usaGrasa:(r.usa_grasa===true||r.usa_grasa===false)?r.usa_grasa:(local?local.usaGrasa:null),
         limpiezaMtto:r.limpieza_mtto!=null?r.limpieza_mtto:(local?local.limpiezaMtto:null),
         desinfProduccion:r.desinf_produccion!=null?r.desinf_produccion:(local?local.desinfProduccion:null),
         actividadesEstado:actEst,
@@ -16843,7 +16912,7 @@ function reintentarOrdenesSync(){
 }
 setTimeout(reintentarOrdenesSync, 5000);
 setInterval(reintentarOrdenesSync, 5*60*1000);
-function savePM03Supa(p,silencioso){supaUpsert('pm03_plan',{id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,ts:p.ts||Date.now(),unidad_id:p.unidadId||undefined,liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
+function savePM03Supa(p,silencioso){supaUpsert('pm03_plan',{id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,ts:p.ts||Date.now(),unidad_id:p.unidadId||undefined,liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,usa_grasa:typeof p.usaGrasa==='boolean'?p.usaGrasa:null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
   semanas_vencidas:p.semanasVencidas&&p.semanasVencidas.length?JSON.stringify(p.semanasVencidas):undefined,
   motivo_recorrido:p.motivoRecorrido||undefined,
   protocolo_snapshot:p.protocoloSnapshot?JSON.stringify(p.protocoloSnapshot):undefined,
@@ -24678,6 +24747,7 @@ function pm3SaveCacheSupa(pmId){
       desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,
       comentario_desinfeccion:p.comentarioDesinfeccion||null,
       grasa_aceite:p.grasaAceite||null,
+      usa_grasa:typeof p.usaGrasa==='boolean'?p.usaGrasa:null,
       herramienta_salida:p.herramientaSalida||null,
       tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,
       draft_ts:p._draftTs
@@ -39521,8 +39591,19 @@ function showKPICantidad(){
 function showKPICombinado(){
   detalleBackScreen='screen-kpi-servicios';
   if(!window._kpiFiltroAnio) window._kpiFiltroAnio=currentYear();
+  // Mes del panel Obj/Real: por default el mes corriente (pedido por Jorge
+  // 2026-12-21, antes no quedaba claro de qué mes era el "Real" mostrado).
+  if(!window._kpiCombMes) window._kpiCombMes=new Date().getMonth()+1;
   window._kpiVista='combinado';
   showScreen('screen-kpi-combinado');
+  renderKPICombinado();
+}
+
+// Cambia el mes (o 'general' = promedio de todo el año) del panel Obj/Real de
+// Combinado. 'general' usa el mismo cálculo de siempre (promedio de los meses
+// con datos completos); un mes puntual muestra solo el dato real de ese mes.
+function filtKpiCombMes(val){
+  window._kpiCombMes=(val==='general')?'general':parseInt(val,10);
   renderKPICombinado();
 }
 
@@ -39578,17 +39659,35 @@ var _kpiObjRealFns={
   elec:{obj:_elecCostoPorTonelada,real:_elecPromedioRealLogrado},
   aguam:{obj:_aguamCostoPorTonelada,real:_aguamPromedioRealLogrado}
 };
+// Real de un mes puntual (no promedio) -- usa directamente los datos de ese
+// módulo/año/mes, igual que ya hace _renderKPIChartCombinado.
+function _kpiRealMes(modulo,anio,mes){
+  var e=modulo.data.find(function(g){return g.anio===anio&&g.mes===mes;});
+  if(!e||!e.toneladas||e.pesos==null) return null;
+  var cant=e[modulo.cantidadField];
+  return {pesosPorTon:e.pesos/e.toneladas,unidadPorTon:(cant!=null?cant/e.toneladas:null)};
+}
 function _kpiCombinadoResumenHtml(anio){
-  return _kpiModulos(anio).map(function(m){
+  var mesSel=window._kpiCombMes||(new Date().getMonth()+1);
+  var opcionesMes='<option value="general"'+(mesSel==='general'?' selected':'')+'>General (todo el año)</option>'
+    +MESES_GAS.map(function(nombre,i){var mes=i+1;return '<option value="'+mes+'"'+(mesSel===mes?' selected':'')+'>'+nombre+'</option>';}).join('');
+  var html='<div style="margin-bottom:14px">'
+    +'<label style="font-size:10px;font-weight:700;color:#6b7280;display:block;margin-bottom:3px">Real de:</label>'
+    +'<select class="form-control" style="padding:6px;font-size:.8rem" onchange="filtKpiCombMes(this.value)">'+opcionesMes+'</select>'
+    +'</div>';
+  html+=_kpiModulos(anio).map(function(m){
     var fns=_kpiObjRealFns[m.key];
     var obj=fns?fns.obj(anio):null;
-    var real=fns?fns.real(anio):null;
+    // El objetivo es el mismo para todo el año (es una meta, no varía por mes,
+    // confirmado por Jorge 2026-12-21); solo el "Real" cambia con el filtro.
+    var real=(mesSel==='general')?(fns?fns.real(anio):null):_kpiRealMes(m,anio,mesSel);
     return '<div style="margin-bottom:16px">'
       +'<div style="font-family:Nunito,sans-serif;font-weight:800;font-size:13px;color:#1a3c5e;margin-bottom:4px">'+m.label+'</div>'
       +'<div style="font-size:12px;color:#374151">Obj: '+(obj?('$'+_fmtCostoTon2Dec(obj.pesosPorTon)+' / ton'):'—')+'</div>'
       +'<div style="font-size:12px;color:#16a34a;font-weight:700">Real: '+(real?('$'+_fmtCostoTon2Dec(real.pesosPorTon)+' / ton'):'—')+'</div>'
       +'</div>';
   }).join('');
+  return html;
 }
 
 function renderKPICombinado(){
@@ -39597,7 +39696,11 @@ function renderKPICombinado(){
   var anio=window._kpiFiltroAnio||currentYear();
   var html=_kpiFiltroAniosHtml(anio,'filtKpiAnio');
   html+='<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">';
-  html+='<div style="flex:1 1 500px;min-width:280px">';
+  // flex:0 1 900px (no 1 1 500px) -- antes la columna se estiraba a llenar todo
+  // el ancho disponible aunque la gráfica (max-width:900px) no lo necesitara,
+  // empujando el panel de Obj/Real hasta la orilla derecha y dejando un hueco
+  // en medio (señalado por Jorge 2026-12-21). Así el panel queda justo después.
+  html+='<div style="flex:0 1 900px;min-width:280px;max-width:900px">';
   _kpiModulos(anio).forEach(function(m){
     html+='<div class="chart-wrap"><div class="chart-title">'+m.label+'</div><div style="position:relative;height:280px;max-width:900px"><canvas id="chart-kpi-comb-'+m.key+'"></canvas></div></div>';
   });
@@ -42316,8 +42419,9 @@ function _pm3FirmasFaltantesInfo(p){
   var chk=_pm3ChecklistCompleto(p,proto);
   if(!chk.ok) return null;
   var faltan=pm3FirmasRequeridas(proto).filter(function(k){
-    var campoImg='firmaImg'+k.charAt(0).toUpperCase()+k.slice(1);
-    return !p[campoImg];
+    // 'firmaNombre'+k, no 'firmaImg'+k -- ver mismo criterio en _pm3FirmaPendienteAntes.
+    var campoNombre='firmaNombre'+k.charAt(0).toUpperCase()+k.slice(1);
+    return !p[campoNombre];
   });
   if(!faltan.length) return null;
   return {proto:proto,faltan:faltan};
