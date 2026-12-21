@@ -39681,10 +39681,15 @@ function _kpiCombinadoResumenHtml(anio){
     // El objetivo es el mismo para todo el año (es una meta, no varía por mes,
     // confirmado por Jorge 2026-12-21); solo el "Real" cambia con el filtro.
     var real=(mesSel==='general')?(fns?fns.real(anio):null):_kpiRealMes(m,anio,mesSel);
+    // Verde si Real <= Objetivo (cumple), rojo si lo excede -- mismo criterio
+    // que ya usan las barras de color de cada módulo (ver _gasColoresMes y
+    // equivalentes). Gris si no hay con qué comparar (falta Obj o Real).
+    var colorReal='#6b7280';
+    if(obj&&real) colorReal=(real.pesosPorTon<=obj.pesosPorTon)?'#16a34a':'#dc2626';
     return '<div style="margin-bottom:16px">'
       +'<div style="font-family:Nunito,sans-serif;font-weight:800;font-size:13px;color:#1a3c5e;margin-bottom:4px">'+m.label+'</div>'
       +'<div style="font-size:12px;color:#374151">Obj: '+(obj?('$'+_fmtCostoTon2Dec(obj.pesosPorTon)+' / ton'):'—')+'</div>'
-      +'<div style="font-size:12px;color:#16a34a;font-weight:700">Real: '+(real?('$'+_fmtCostoTon2Dec(real.pesosPorTon)+' / ton'):'—')+'</div>'
+      +'<div style="font-size:12px;color:'+colorReal+';font-weight:700">Real: '+(real?('$'+_fmtCostoTon2Dec(real.pesosPorTon)+' / ton'):'—')+'</div>'
       +'</div>';
   }).join('');
   return html;
