@@ -39518,9 +39518,19 @@ function showKPICantidad(){
   renderKPICantidad();
 }
 
+function showKPICombinado(){
+  detalleBackScreen='screen-kpi-servicios';
+  if(!window._kpiFiltroAnio) window._kpiFiltroAnio=currentYear();
+  window._kpiVista='combinado';
+  showScreen('screen-kpi-combinado');
+  renderKPICombinado();
+}
+
 function filtKpiAnio(anio){
   window._kpiFiltroAnio=anio;
-  if(window._kpiVista==='cantidad') renderKPICantidad(); else renderKPIDinero();
+  if(window._kpiVista==='cantidad') renderKPICantidad();
+  else if(window._kpiVista==='combinado') renderKPICombinado();
+  else renderKPIDinero();
 }
 
 function _kpiFiltroAniosHtml(anio,onclickFn){
@@ -39557,6 +39567,87 @@ function renderKPICantidad(){
     var tope=m.key==='elec'?(m.config.tope_kwh||120000):(m.config.tope_m3||20000);
     _renderKPIChart('chart-kpi-cant-'+m.key,m,anio,m.cantidadField,tope);
   });
+}
+
+// Funciones ya existentes de cada módulo (Objetivo configurado vs Promedio real
+// logrado, ambos "por tonelada") -- reutilizadas tal cual para el panel de
+// resumen de Combinado, a petición de Jorge (2026-12-18): mismos cálculos que
+// ya usa el badge "Objetivo por tonelada" de cada pantalla individual.
+var _kpiObjRealFns={
+  gas:{obj:_gasCostoPorTonelada,real:_gasPromedioRealLogrado},
+  elec:{obj:_elecCostoPorTonelada,real:_elecPromedioRealLogrado},
+  aguam:{obj:_aguamCostoPorTonelada,real:_aguamPromedioRealLogrado}
+};
+function _kpiCombinadoResumenHtml(anio){
+  return _kpiModulos(anio).map(function(m){
+    var fns=_kpiObjRealFns[m.key];
+    var obj=fns?fns.obj(anio):null;
+    var real=fns?fns.real(anio):null;
+    return '<div style="margin-bottom:16px">'
+      +'<div style="font-family:Nunito,sans-serif;font-weight:800;font-size:13px;color:#1a3c5e;margin-bottom:4px">'+m.label+'</div>'
+      +'<div style="font-size:12px;color:#374151">Obj: '+(obj?('$'+_fmtCostoTon2Dec(obj.pesosPorTon)+' / ton'):'—')+'</div>'
+      +'<div style="font-size:12px;color:#16a34a;font-weight:700">Real: '+(real?('$'+_fmtCostoTon2Dec(real.pesosPorTon)+' / ton'):'—')+'</div>'
+      +'</div>';
+  }).join('');
+}
+
+function renderKPICombinado(){
+  var cont=document.getElementById('kpi-combinado-content');
+  if(!cont) return;
+  var anio=window._kpiFiltroAnio||currentYear();
+  var html=_kpiFiltroAniosHtml(anio,'filtKpiAnio');
+  html+='<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">';
+  html+='<div style="flex:1 1 500px;min-width:280px">';
+  _kpiModulos(anio).forEach(function(m){
+    html+='<div class="chart-wrap"><div class="chart-title">'+m.label+'</div><div style="position:relative;height:280px;max-width:900px"><canvas id="chart-kpi-comb-'+m.key+'"></canvas></div></div>';
+  });
+  html+='</div>';
+  html+='<div style="flex:0 0 200px;min-width:180px;background:#f9fafb;border:1px solid var(--gr4);border-radius:12px;padding:14px">'+_kpiCombinadoResumenHtml(anio)+'</div>';
+  html+='</div>';
+  cont.innerHTML=html;
+  _kpiModulos(anio).forEach(function(m){
+    var topeCantidad=m.key==='elec'?(m.config.tope_kwh||120000):(m.config.tope_m3||20000);
+    _renderKPIChartCombinado('chart-kpi-comb-'+m.key,m,anio,topeCantidad);
+  });
+}
+
+var _kpiChartsCombinado={};
+// Gráfica de 3 barras (Pesos, Cantidad, Toneladas) para "Combinado" -- a
+// petición de Jorge (2026-12-18): sin línea de Meta (el objetivo se ve en el
+// panel de resumen de texto, no en la gráfica). Toneladas y Cantidad usan ejes
+// propios ocultos (solo para escalar su barra a su propio tope, sin estorbar
+// con más números en el eje) para que las 3 escalas tan distintas (pesos,
+// m³/kWh, toneladas) se puedan leer juntas.
+function _renderKPIChartCombinado(canvasId,modulo,anio,topeCantidad){
+  var el=document.getElementById(canvasId);
+  if(_kpiChartsCombinado[canvasId]){_kpiChartsCombinado[canvasId].destroy();delete _kpiChartsCombinado[canvasId];}
+  if(!el||typeof Chart==='undefined') return;
+  var datos=[];for(var m=1;m<=12;m++){
+    datos.push(modulo.data.find(function(g){return g.anio===anio&&g.mes===m;})||null);
+  }
+  var valoresPesos=datos.map(function(d){return d?(d.pesos||0):0;});
+  var valoresCantidad=datos.map(function(d){return d?(d[modulo.cantidadField]||0):0;});
+  var valoresTon=datos.map(function(d){return d?(d.toneladas||0):0;});
+  var colores=modulo.coloresMes?modulo.coloresMes(anio):datos.map(function(){return modulo.color;});
+  var mKey=modulo.key;
+  _kpiChartsCombinado[canvasId]=new Chart(el,{type:'bar',data:{labels:MESES_GAS,datasets:[
+    {label:'Toneladas',data:valoresTon,backgroundColor:'rgba(156,163,175,.6)',borderRadius:4,yAxisID:'y2',
+     datalabels:{display:true,anchor:'end',align:'end',color:'#6b7280',font:{weight:'700',size:9},
+       formatter:function(v){return v?_fmtCostoTonNum(v):'';}}},
+    {label:'Pesos',data:valoresPesos,backgroundColor:colores,borderRadius:4,yAxisID:'y',
+     datalabels:{display:true,anchor:'end',align:'end',color:'#374151',font:{weight:'700',size:9},
+       formatter:function(v){return v?_kpiFmtK(v):'';}}},
+    {label:modulo.cantidadUnit,data:valoresCantidad,backgroundColor:colores,borderRadius:4,yAxisID:'y1',
+     datalabels:{display:true,anchor:'end',align:'end',color:'#1d4ed8',font:{weight:'700',size:9},
+       formatter:function(v){return v?_kpiFmtK(v):'';}}}
+  ]},options:{maintainAspectRatio:false,plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:10,font:{size:10}}},
+    tooltip:{callbacks:{label:_tooltipLabelFix}}},
+    scales:{
+      y:{min:0,max:modulo.config.tope_pesos||500000,ticks:{callback:function(v){return (v/1000)+'k';}}},
+      y1:{position:'right',min:0,max:topeCantidad,grid:{drawOnChartArea:false},ticks:{display:false}},
+      y2:{display:false,min:0,beginAtZero:true}
+    },
+    onClick:function(evt,els){if(!els||!els.length)return;abrirKpiComentario(mKey,anio,els[0].index+1);}}});
 }
 
 // Formato compacto solo para las barras de KPI Servicios: nada más los miles + "k"
@@ -39628,7 +39719,9 @@ function guardarKpiComentario(modulo,anio,mes){
   supaUpsert('kpi_comentarios',entry).catch(function(){});
   var m=document.getElementById('modal-kpi-comentario');if(m)m.remove();
   showAlert('✅ Comentario guardado');
-  if(window._kpiVista==='cantidad') renderKPICantidad(); else renderKPIDinero();
+  if(window._kpiVista==='cantidad') renderKPICantidad();
+  else if(window._kpiVista==='combinado') renderKPICombinado();
+  else renderKPIDinero();
 }
 // ── FIN MÓDULO KPI SERVICIOS ────────────────────────────────────────────────
 

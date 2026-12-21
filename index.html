@@ -259,7 +259,7 @@ tr:nth-child(even) td{background:#F8FAFC}
 </script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-<script src="app.js?v=20261217a" defer></script>
+<script src="app.js?v=20261218a" defer></script>
 
 <style id="lup-css">
 .lup-doc{background:#fff;border:2px solid #1a3c5e;border-radius:10px;overflow:hidden;margin:12px;font-family:Arial,sans-serif}
@@ -1370,9 +1370,10 @@ tr:nth-child(even) td{background:#F8FAFC}
     <div><div class="topbar-title">📊 KPI Servicios</div></div>
   </div>
   <div class="scroll-content" style="padding:16px">
-    <div style="display:flex;gap:10px">
-      <button class="btn btn-primary" style="flex:1;padding:16px" onclick="showKPIDinero()">💰 Consumos dinero</button>
-      <button class="btn btn-gray" style="flex:1;padding:16px" onclick="showKPICantidad()">📦 Consumos cantidad</button>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn btn-primary" style="flex:1;padding:16px;min-width:140px" onclick="showKPIDinero()">💰 Consumos dinero</button>
+      <button class="btn btn-gray" style="flex:1;padding:16px;min-width:140px" onclick="showKPICantidad()">📦 Consumos cantidad</button>
+      <button class="btn btn-gray" style="flex:1;padding:16px;min-width:140px" onclick="showKPICombinado()">🧮 Combinado</button>
     </div>
   </div>
 </div>
@@ -1389,6 +1390,13 @@ tr:nth-child(even) td{background:#F8FAFC}
     <div><div class="topbar-title">📦 Consumos cantidad</div><div class="topbar-sub">Gas, Electricidad y Agua</div></div>
   </div>
   <div class="scroll-content" style="padding:14px" id="kpi-cantidad-content"></div>
+</div>
+<div id="screen-kpi-combinado" class="screen">
+  <div class="topbar">
+    <button class="topbar-back" onclick="showKPIServicios()">←</button>
+    <div><div class="topbar-title">🧮 Combinado</div><div class="topbar-sub">Gas, Electricidad y Agua</div></div>
+  </div>
+  <div class="scroll-content" style="padding:14px" id="kpi-combinado-content"></div>
 </div>
 <div id="screen-agua" class="screen">
   <div class="topbar">
