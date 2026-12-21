@@ -13157,7 +13157,13 @@ function abrirModalFirma(otId, campo){
   if(_faltaAntes){showAlert('⚠️ Antes debe firmar: '+_faltaAntes,'error');return;}
   _firmaOtId=otId;
   _firmaCampo=campo;
-  _pm3CargarFirmantesSugeridos();
+  // El cuadro de nombre libre (con autocompletado) solo aplica a Líder y
+  // Calidad -- son los que firman usando la sesión abierta del técnico, así
+  // que no se puede tomar el nombre de currentUser. Operador y Admin firman
+  // con su propia sesión, así que siguen tomando el nombre de ahí, como antes
+  // de agregar este cuadro (corrección pedida por Jorge 2026-12-21).
+  var _pideNombreLibre=(campo==='lider'||campo==='calidad');
+  if(_pideNombreLibre) _pm3CargarFirmantesSugeridos();
   var labels={operador:'Técnico Mantenimiento',lider:'Líder Área',calidad:'Inspector Calidad',admin:'Coordinador de Mantenimiento'};
   var p=_pChk;
   // Si esta PM03 ya se recorrió al menos una semana sin cerrarse (corte
@@ -13170,11 +13176,13 @@ function abrirModalFirma(otId, campo){
   modal.innerHTML='<div style="background:#fff;border-radius:16px;padding:20px;width:100%;max-width:420px;box-sizing:border-box">'
     +'<div style="font-family:Nunito,sans-serif;font-size:16px;font-weight:800;color:#1a3c5e;margin-bottom:4px">✍️ Firma — '+labels[campo]+'</div>'
     +'<div style="font-size:11px;color:#9ca3af;margin-bottom:12px">Firma con el dedo en el recuadro</div>'
-    +'<div style="margin-bottom:12px;position:relative">'
-    +'<label style="font-size:11px;font-weight:700;color:#374151;display:block;margin-bottom:4px">Nombre de quien firma</label>'
-    +'<input type="text" id="firma-nombre-input" class="form-control" autocomplete="off" placeholder="Escribe el nombre..." oninput="_firmaNombreSugerir(this.value)" style="padding:8px;font-size:.85rem">'
-    +'<div id="firma-nombre-sugerencias" style="position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 4px 10px rgba(0,0,0,.12);z-index:10;display:none;max-height:160px;overflow-y:auto"></div>'
-    +'</div>'
+    +(_pideNombreLibre
+      ?'<div style="margin-bottom:12px;position:relative">'
+        +'<label style="font-size:11px;font-weight:700;color:#374151;display:block;margin-bottom:4px">Nombre de quien firma</label>'
+        +'<input type="text" id="firma-nombre-input" class="form-control" autocomplete="off" placeholder="Escribe el nombre..." oninput="_firmaNombreSugerir(this.value)" style="padding:8px;font-size:.85rem">'
+        +'<div id="firma-nombre-sugerencias" style="position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 4px 10px rgba(0,0,0,.12);z-index:10;display:none;max-height:160px;overflow-y:auto"></div>'
+        +'</div>'
+      :'')
     +(requiereMotivo
       ?'<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:10px;margin-bottom:12px">'
         +'<label style="font-size:11px;font-weight:700;color:#92400e;display:block;margin-bottom:4px">⚠️ Esta PM03 se recorrió de semana sin cerrarse — motivo <span style="color:#dc2626">*obligatorio</span></label>'
@@ -13236,12 +13244,19 @@ function firmaGuardar(){
 
   var campo=_firmaCampo;
   var now=Date.now();
-  // El nombre de quien firma ahora se escribe a mano (ya no se toma solo del
-  // usuario con sesión iniciada), pedido por Jorge 2026-12-21 -- puede firmar
-  // alguien distinto al que trae abierta la sesión en ese celular/tablet.
-  var nombreInput=document.getElementById('firma-nombre-input');
-  var nombre=nombreInput?nombreInput.value.trim():'';
-  if(!nombre){showAlert('Escribe el nombre de quien firma','error');return;}
+  // El nombre de quien firma se escribe a mano SOLO para Líder y Calidad --
+  // son los que firman con la sesión del técnico abierta, así que no se puede
+  // tomar currentUser.nombre. Operador y Admin firman con su propia sesión y
+  // siguen tomando el nombre de ahí (corrección pedida por Jorge 2026-12-21,
+  // el pedido original de escribirlo a mano era solo para esos 2 roles).
+  var nombre;
+  if(campo==='lider'||campo==='calidad'){
+    var nombreInput=document.getElementById('firma-nombre-input');
+    nombre=nombreInput?nombreInput.value.trim():'';
+    if(!nombre){showAlert('Escribe el nombre de quien firma','error');return;}
+  } else {
+    nombre=currentUser.nombre;
+  }
   var proto=_pm3ProtocoloEfectivo(p);
   var _firmasReq=pm3FirmasRequeridas(proto);
 
@@ -13293,11 +13308,15 @@ function firmaGuardar(){
     if(todas) p.estadoFlujo='completado';
     saveDB('pm03_plan',PM03_PLAN);
     // Guardar/actualizar este nombre en la lista compartida de sugerencias
-    // (autocompletado al firmar en cualquier dispositivo). on_conflict=nombre
-    // porque esa tabla hace el upsert por nombre (no por id autogenerado) --
-    // supaUpsert no sirve aquí porque siempre hace conflicto por id. No bloquea
-    // el flujo si falla -- la firma ya quedó guardada arriba.
-    supaFetch('pm03_firmantes_sugeridos','POST',{nombre:nombre,ultimo_uso:new Date().toISOString()},'on_conflict=nombre').catch(function(){});
+    // (autocompletado al firmar en cualquier dispositivo) -- solo cuando se
+    // escribió a mano (Líder/Calidad); para Operador/Admin 'nombre' es el del
+    // usuario de la sesión, no tiene caso sugerirlo. on_conflict=nombre porque
+    // esa tabla hace el upsert por nombre (no por id autogenerado) -- supaUpsert
+    // no sirve aquí porque siempre hace conflicto por id. No bloquea el flujo
+    // si falla -- la firma ya quedó guardada arriba.
+    if(campo==='lider'||campo==='calidad'){
+      supaFetch('pm03_firmantes_sugeridos','POST',{nombre:nombre,ultimo_uso:new Date().toISOString()},'on_conflict=nombre').catch(function(){});
+    }
 
     var m=document.getElementById('modal-firma-canvas');if(m)m.remove();
     showAlert('✅ Firma guardada'+(todas?' — Protocolo completo':''));
