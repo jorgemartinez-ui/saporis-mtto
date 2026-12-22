@@ -43,10 +43,12 @@ function _mostrarAvisoNuevaVersion(){
 }
 
 document.addEventListener('visibilitychange', function(){
-  if(document.visibilityState==='visible'){ _checkNuevaVersion(); _checkForzarLogout(); }
+  if(document.visibilityState==='visible'){ _checkNuevaVersion(); _checkForzarLogout(); _checkForzarLatido(); }
 });
 setInterval(_checkNuevaVersion, 10*60*1000);
 setInterval(_checkForzarLogout, 10*60*1000);
+setInterval(_enviarLatidoSesion, 5*60*1000);
+setInterval(_checkForzarLatido, 10*60*1000);
 
 // ================================================================
 // APAGÓN GENERAL (admin) — cierra la sesión de todos los usuarios
@@ -63,8 +65,13 @@ function dispararApagonGlobal(){
   var pwd=prompt('Escribe la contraseña de confirmación para cerrar la sesión de TODOS los usuarios:');
   if(pwd===null) return;
   if(pwd!==SUPER_PWD){showAlert('Contraseña incorrecta.','error');return;}
-  supaUpsert('config',{key:'forzar_logout_ts',value:String(Date.now())}).then(function(){
-    showAlert('🔴 Apagón enviado — las sesiones abiertas verán el aviso de 10 min.','success');
+  // 2026-12-22: antes siempre eran 10 min de aviso fijos. A petición de Jorge,
+  // ahora se puede elegir cierre inmediato (p.ej. tras revisar en "quién está
+  // conectado ahora" que nadie sigue activo) o mantener el aviso de 10 min.
+  var inmediato=confirm('Aceptar = cerrar sesión AHORA MISMO (sin aviso).\nCancelar = dar 10 minutos de aviso para que guarden su trabajo.');
+  var minutos=inmediato?0:10;
+  supaUpsert('config',{key:'forzar_logout_ts',value:JSON.stringify({ts:Date.now(),minutos:minutos})}).then(function(){
+    showAlert(inmediato?'🔴 Apagón inmediato enviado.':'🔴 Apagón enviado — las sesiones abiertas verán el aviso de 10 min.','success');
   }).catch(function(){showAlert('No se pudo enviar el apagón (revisa tu conexión).','error');});
 }
 
@@ -87,22 +94,105 @@ function _registrarLoginLog(user){
   }catch(e){}
 }
 
+// ================================================================
+// QUIÉN ESTÁ CONECTADO AHORA (solo lectura para super) — "latido" que cada
+// dispositivo manda cada 5 min mientras la app está abierta y visible
+// (mismo patrón de polling que el apagón/nueva versión de arriba), para que
+// super pueda ver quién sigue activo antes de decidir cuándo detonar el
+// apagón. 2026-12-22, a petición de Jorge.
+// ================================================================
+function _enviarLatidoSesion(){
+  if(!currentUser) return;
+  if(document.visibilityState&&document.visibilityState!=='visible') return;
+  supaUpsert('sesiones_activas',{
+    usuario_id:currentUser.id,
+    usuario_nombre:currentUser.nombre,
+    rol:currentUser.rol,
+    ultimo_visto:Date.now(),
+    user_agent:(navigator.userAgent||'').slice(0,300)
+  }).catch(function(){});
+}
+
+// "Pedir latido a todos" -- igual mecanismo que forzar_logout_ts: una marca
+// en 'config' que cada dispositivo revisa en su próxima revisión periódica
+// (hasta 10 min, o al instante si en ese momento trae la app abierta y
+// vuelve a la pestaña) y, al verla más nueva que la última vez que la
+// atendió, manda su latido de inmediato en vez de esperar su ciclo de 5 min.
+function _checkForzarLatido(){
+  if(!currentUser) return;
+  supaFetch('config','GET',null,'key=eq.forzar_latido_ts').then(function(rows){
+    if(!rows||!rows.length) return;
+    var ts=parseInt(rows[0].value,10);
+    if(!ts) return;
+    if(ts>(window._ultimoLatidoAtendido||0)){
+      window._ultimoLatidoAtendido=ts;
+      _enviarLatidoSesion();
+    }
+  }).catch(function(){});
+}
+
+function pedirLatidoATodos(){
+  if(!currentUser||currentUser.rol!=='super'){showAlert('Sin permisos','error');return;}
+  supaUpsert('config',{key:'forzar_latido_ts',value:String(Date.now())}).then(function(){
+    showAlert('🔔 Enviado — cada dispositivo mandará su latido en los próximos minutos.','success');
+  }).catch(function(){showAlert('No se pudo enviar (revisa tu conexión).','error');});
+}
+
+function verConectadosAhora(){
+  var cont=document.getElementById('conectados-ahora-cont');
+  if(!cont) return;
+  cont.innerHTML='<div style="font-size:12px;color:#6b7280">Cargando...</div>';
+  supaFetch('sesiones_activas','GET',null,'order=ultimo_visto.desc&limit=200').then(function(rows){
+    if(!rows||!rows.length){cont.innerHTML='<div style="font-size:12px;color:#9ca3af">Sin registros.</div>';return;}
+    var ahora=Date.now();
+    var rowsHtml=rows.map(function(r){
+      var minsAtras=Math.round((ahora-r.ultimo_visto)/60000);
+      var enLinea=minsAtras<=10;
+      var txtVisto=minsAtras<1?'justo ahora':(minsAtras+' min'+(minsAtras===1?'':'s')+' atrás');
+      return '<tr><td style="padding:4px 6px;font-size:12px">'+(enLinea?'🟢 ':'⚪ ')+r.usuario_nombre+'</td><td style="padding:4px 6px;font-size:12px">'+r.rol+'</td><td style="padding:4px 6px;font-size:12px;white-space:nowrap">'+txtVisto+'</td></tr>';
+    }).join('');
+    cont.innerHTML='<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Usuario</th><th>Rol</th><th>Visto</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div>';
+  }).catch(function(){cont.innerHTML='<div style="font-size:12px;color:#b91c1c">Error al cargar.</div>';});
+}
+
 function _checkForzarLogout(){
   if(!currentUser) return;
   if(window._apagonEnCurso) return;
   supaFetch('config','GET',null,'key=eq.forzar_logout_ts').then(function(rows){
     if(!rows||!rows.length) return;
-    var ts=parseInt(rows[0].value,10);
+    var raw=rows[0].value;
+    var ts,minutos=10;
+    try{
+      var parsed=JSON.parse(raw);
+      if(parsed&&typeof parsed==='object'){ts=parsed.ts;if(typeof parsed.minutos==='number')minutos=parsed.minutos;}
+      else{ts=parseInt(raw,10);} // valor viejo (solo el timestamp, sin minutos) -- se conserva compatibilidad
+    }catch(e){ts=parseInt(raw,10);}
     if(!ts) return;
     var sess=loadDB('session',null);
     var loginTs=(sess&&sess.loginTs)||0;
-    if(ts>loginTs) _mostrarApagonBanner();
+    if(ts>loginTs) _mostrarApagonBanner(minutos);
   }).catch(function(){});
 }
 
-function _mostrarApagonBanner(){
+function _mostrarApagonBanner(minutosIniciales){
   if(window._apagonEnCurso) return;
   if(document.getElementById('aviso-apagon')) return;
+  minutosIniciales=(typeof minutosIniciales==='number')?minutosIniciales:10;
+
+  // Apagón inmediato (minutos=0): sin barra de cuenta regresiva -- solo un
+  // aviso breve y se cierra la sesión a los pocos segundos, para el caso en
+  // que super ya confirmó (vía "quién está conectado ahora") que nadie sigue
+  // trabajando y no hace falta darle 10 min de margen a nadie.
+  if(minutosIniciales<=0){
+    window._apagonEnCurso=true;
+    showAlert('🔴 Reseteo general inmediato — tu sesión se cierra ahora.','error');
+    setTimeout(function(){
+      window._apagonEnCurso=false;
+      doLogout();
+    },2500);
+    return;
+  }
+
   window._apagonEnCurso=true;
   var bar=document.createElement('div');
   bar.id='aviso-apagon';
@@ -115,7 +205,7 @@ function _mostrarApagonBanner(){
   bar.appendChild(btn);
   if(document.body) document.body.appendChild(bar);
 
-  var minutos=10;
+  var minutos=minutosIniciales;
   function render(){span.textContent='🔴 Reseteo general por actualización — guarda tu trabajo. Tus datos ya guardados están a salvo. Sesión se cierra en '+minutos+' min.';}
   render();
 
@@ -673,6 +763,7 @@ function doLogin(){
     saveDB('session',{id:'u_super',rol:'super',nombre:'Super Usuario',loginTs:Date.now()});
     renderMenu();showScreen('screen-menu');
     _registrarLoginLog(currentUser);
+    _enviarLatidoSesion();
     // syncSupabase espera a que termine el intento de token real (exito o no) --
     // antes corria en paralelo con un setTimeout fijo y casi siempre le ganaba
     // la carrera al login real, dejando todo en la llave publica (bloqueada por RLS).
@@ -690,6 +781,7 @@ function doLogin(){
   currentUser=found;saveDB('session',{id:found.id,rol:found.rol,loginTs:Date.now()});
   renderMenu();showScreen('screen-menu');
   _registrarLoginLog(currentUser);
+  _enviarLatidoSesion();
   // Sesion real de Supabase Auth en segundo plano (no bloquea el login si falla).
   // syncSupabase espera a que esto termine (exito o no) para no usar la llave
   // publica por una condicion de carrera con RLS ya activo.
@@ -5250,6 +5342,12 @@ function renderAdminUs(cont){
       +'<div style="font-size:12px;color:#6b7280;margin-bottom:8px">Cierra la sesión de TODOS los usuarios conectados. A cada uno le aparece un aviso de 10 min para guardar su trabajo antes de salir.</div>'
       +'<button type="button" class="btn" style="background:#b91c1c;color:#fff" onclick="dispararApagonGlobal()">🔴 Apagón: cerrar todas las sesiones</button>'
       +'<div style="margin-top:14px;border-top:1px solid #fecaca;padding-top:12px">'
+        +'<div style="font-size:12px;color:#6b7280;margin-bottom:8px">Antes de apagar, revisa quién sigue activo (🟢 = visto hace 10 min o menos). "Pedir latido" les pide a todos que reporten su estado ahora mismo en vez de esperar su revisión periódica (tarda unos minutos, no es instantáneo).</div>'
+        +'<button type="button" class="btn" style="background:#0f766e;color:#fff" onclick="verConectadosAhora()">👀 Ver quién está conectado ahora</button> '
+        +'<button type="button" class="btn" style="background:#0e7490;color:#fff" onclick="pedirLatidoATodos()">🔔 Pedir latido a todos</button>'
+        +'<div id="conectados-ahora-cont" style="margin-top:10px"></div>'
+      +'</div>'
+      +'<div style="margin-top:14px;border-top:1px solid #fecaca;padding-top:12px">'
         +'<div style="font-size:12px;color:#6b7280;margin-bottom:8px">Bitácora de quién ha iniciado sesión y cuándo (útil para rastrear qué dispositivo hizo qué).</div>'
         +'<button type="button" class="btn" style="background:#374151;color:#fff" onclick="verLogSesiones()">📋 Ver registros de inicio de sesión</button>'
         +'<div id="log-sesiones-cont" style="margin-top:10px"></div>'
@@ -7187,10 +7285,22 @@ function supaFetch(t,m,b,p){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usan
   var _esEscritura=(m==='POST'||m==='PATCH'||m==='DELETE');
   var _resultado=fetch(url,o).then(function(r){
   if(r.status===401&&usandoToken){
-    // El token real fallo (vencido/revocado) -- reintenta una vez con la llave
-    // publica, igual que funcionaba antes de la Fase C. Mientras RLS siga
-    // desactivado esto nunca deberia fallar tampoco.
-    console.warn('supaFetch ['+t+']: token real dio 401, reintentando con llave publica');
+    // El token real fue rechazado por el SERVIDOR a media sesión (no es que ya
+    // haya vencido localmente -- usandoToken exige que _supaUsandoTokenReal()
+    // todavía lo crea vigente). Antes esto se resolvía en silencio reintentando
+    // SOLO esta petición con la llave pública, sin invalidar la sesión guardada
+    // ni avisar a nadie: el resto de la sincronización seguía creyendo (vía
+    // _supaUsandoTokenReal) que tenía una sesión real válida, aunque el
+    // servidor ya la hubiera rechazado -- dejando pasar de largo las
+    // protecciones de PM02/PM03 que dependen de ese mismo chequeo. Ahora,
+    // igual que ya hace supaAuthRefresh cuando el servidor rechaza el refresco,
+    // se marca la sesión como inválida y se fuerza un relogueo real (una sola
+    // vez, gracias al guard de _forzarRelogueoPorSesionInvalida); esta misma
+    // petición se sigue completando con la llave pública como antes, para no
+    // romperle el resultado a quien llamó.
+    console.warn('supaFetch ['+t+']: token real dio 401 (rechazado por el servidor), forzando relogueo');
+    supaAuthClear();
+    _forzarRelogueoPorSesionInvalida();
     var headers2={'apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY,'Content-Type':'application/json','Accept':'application/json'};
     if(m==='POST')headers2['Prefer']='resolution=merge-duplicates,return=representation';else if(m==='PATCH'||m==='DELETE')headers2['Prefer']='return=representation';
     var o2={method:m||'GET',headers:headers2};if(b)o2.body=JSON.stringify(b);
