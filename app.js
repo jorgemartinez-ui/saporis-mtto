@@ -2731,7 +2731,17 @@ function renderPM03(){
   // alcance que el aviso de vencidas de abajo. Nombre corto (primer nombre
   // solamente) y en una sola franja con saltos de línea automáticos para que
   // quepa en pantallas angostas. Pedido por Jorge 2026-12-23.
+  // Castigo permanente (reportado por Jorge 2026-12-23: en semanas pasadas
+  // mostraba 100% en todos los técnicos aunque hubiera habido 7 PM03 abiertas
+  // esa semana): igual que el resto de esta pantalla, una PM03 que el corte
+  // ya recorrió de esta semana sin cerrarse (solo llegó por semanasVencidas,
+  // ver todasIndicador) SIEMPRE cuenta como asignada para el total, pero
+  // NUNCA como resuelta aquí, aunque ya se haya cerrado después -- es la
+  // "foto" de cómo quedó esa semana, no se actualiza con lo que pasó después.
   if(isAdmin && _pm3FiltroMes===0){
+    var _pm3DirectosIds={};
+    todas.forEach(function(p){_pm3DirectosIds[p.id]=true;});
+    var _pm3TecVencidaExtra=todasIndicador.filter(function(p){return !_pm3DirectosIds[p.id];});
     var _pm3PorTec={};
     var _pm3SinAsigTabla=0;
     todas.forEach(function(p){
@@ -2739,6 +2749,12 @@ function renderPM03(){
       if(!_pm3PorTec[p.tecnicoId]) _pm3PorTec[p.tecnicoId]={nombre:(p.tecnicoNombre||'—').split(' ')[0],tot:0,ej:0};
       _pm3PorTec[p.tecnicoId].tot++;
       if(p.estado==='cerrada') _pm3PorTec[p.tecnicoId].ej++;
+    });
+    _pm3TecVencidaExtra.forEach(function(p){
+      if(!p.tecnicoId) return;
+      if(!_pm3PorTec[p.tecnicoId]) _pm3PorTec[p.tecnicoId]={nombre:(p.tecnicoNombre||'—').split(' ')[0],tot:0,ej:0};
+      _pm3PorTec[p.tecnicoId].tot++;
+      // Nunca suma a .ej aquí -- castigo permanente, ver nota arriba.
     });
     var _pm3TecFilas=Object.keys(_pm3PorTec).map(function(k){return _pm3PorTec[k];}).sort(function(a,b){return a.nombre.localeCompare(b.nombre);});
     if(_pm3TecFilas.length||_pm3SinAsigTabla>0){
