@@ -68,6 +68,25 @@ function dispararApagonGlobal(){
   }).catch(function(){showAlert('No se pudo enviar el apagón (revisa tu conexión).','error');});
 }
 
+// ================================================================
+// BITÁCORA DE INICIOS DE SESIÓN (solo lectura para super) — registra
+// quién entró, a qué hora y desde qué navegador/dispositivo, para poder
+// rastrear después qué dispositivo hizo qué (p.ej. ante sincronizaciones
+// raras). No bloquea el login si falla (fire-and-forget, igual que
+// crearNotificacion).
+// ================================================================
+function _registrarLoginLog(user){
+  try{
+    supaFetch('log_sesiones','POST',{
+      usuario_id:user.id,
+      usuario_nombre:user.nombre,
+      rol:user.rol,
+      ts:Date.now(),
+      user_agent:(navigator.userAgent||'').slice(0,300)
+    },'').catch(function(){});
+  }catch(e){}
+}
+
 function _checkForzarLogout(){
   if(!currentUser) return;
   if(window._apagonEnCurso) return;
@@ -653,6 +672,7 @@ function doLogin(){
     currentUser={id:'u_super',username:'superusuario',nombre:'Super Usuario',rol:'super'};
     saveDB('session',{id:'u_super',rol:'super',nombre:'Super Usuario',loginTs:Date.now()});
     renderMenu();showScreen('screen-menu');
+    _registrarLoginLog(currentUser);
     // syncSupabase espera a que termine el intento de token real (exito o no) --
     // antes corria en paralelo con un setTimeout fijo y casi siempre le ganaba
     // la carrera al login real, dejando todo en la llave publica (bloqueada por RLS).
@@ -669,6 +689,7 @@ function doLogin(){
   errEl.classList.add('hidden');
   currentUser=found;saveDB('session',{id:found.id,rol:found.rol,loginTs:Date.now()});
   renderMenu();showScreen('screen-menu');
+  _registrarLoginLog(currentUser);
   // Sesion real de Supabase Auth en segundo plano (no bloquea el login si falla).
   // syncSupabase espera a que esto termine (exito o no) para no usar la llave
   // publica por una condicion de carrera con RLS ya activo.
@@ -5228,8 +5249,28 @@ function renderAdminUs(cont){
     '<div class="card mt12" style="border:2px solid #b91c1c"><div class="card-title mb8" style="color:#b91c1c">🔴 Zona de riesgo</div>'
       +'<div style="font-size:12px;color:#6b7280;margin-bottom:8px">Cierra la sesión de TODOS los usuarios conectados. A cada uno le aparece un aviso de 10 min para guardar su trabajo antes de salir.</div>'
       +'<button type="button" class="btn" style="background:#b91c1c;color:#fff" onclick="dispararApagonGlobal()">🔴 Apagón: cerrar todas las sesiones</button>'
+      +'<div style="margin-top:14px;border-top:1px solid #fecaca;padding-top:12px">'
+        +'<div style="font-size:12px;color:#6b7280;margin-bottom:8px">Bitácora de quién ha iniciado sesión y cuándo (útil para rastrear qué dispositivo hizo qué).</div>'
+        +'<button type="button" class="btn" style="background:#374151;color:#fff" onclick="verLogSesiones()">📋 Ver registros de inicio de sesión</button>'
+        +'<div id="log-sesiones-cont" style="margin-top:10px"></div>'
+      +'</div>'
     +'</div>'
     ):'');
+}
+
+function verLogSesiones(){
+  var cont=document.getElementById('log-sesiones-cont');
+  if(!cont) return;
+  cont.innerHTML='<div style="font-size:12px;color:#6b7280">Cargando...</div>';
+  supaFetch('log_sesiones','GET',null,'order=ts.desc&limit=100').then(function(rows){
+    if(!rows||!rows.length){cont.innerHTML='<div style="font-size:12px;color:#9ca3af">Sin registros.</div>';return;}
+    var rowsHtml=rows.map(function(r){
+      var fStr=new Date(r.ts).toLocaleString('es-MX',{dateStyle:'short',timeStyle:'short'});
+      var ua=(r.user_agent||'').slice(0,60);
+      return '<tr><td style="padding:4px 6px;font-size:12px">'+r.usuario_nombre+'</td><td style="padding:4px 6px;font-size:12px">'+r.rol+'</td><td style="padding:4px 6px;font-size:12px;white-space:nowrap">'+fStr+'</td><td style="padding:4px 6px;font-size:11px;color:#6b7280">'+ua+'</td></tr>';
+    }).join('');
+    cont.innerHTML='<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Usuario</th><th>Rol</th><th>Fecha/Hora</th><th>Dispositivo</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div>';
+  }).catch(function(){cont.innerHTML='<div style="font-size:12px;color:#b91c1c">Error al cargar.</div>';});
 }
 
 function verDetalleUsuario(uid){
