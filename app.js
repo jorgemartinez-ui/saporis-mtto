@@ -593,6 +593,33 @@ function _refrescarConScroll(fn){
 function getWeekNumber(d){d=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));const y=new Date(Date.UTC(d.getUTCFullYear(),0,1));return Math.ceil((((d-y)/86400000)+1)/7);}
 function currentWeek(){return getWeekNumber(new Date());}
 function currentYear(){return new Date().getFullYear();}
+// Año ISO de la semana de `d` (puede no ser el año calendario: los primeros
+// días de enero a veces caen en la semana 52/53 del año anterior, y los
+// últimos de diciembre a veces en la semana 1 del siguiente). Mismo ajuste
+// de "jueves de la semana" que getWeekNumber, para que semana+año formen
+// siempre el mismo par ISO.
+function getISOWeekYear(d){
+  d=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));
+  d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));
+  return d.getUTCFullYear();
+}
+// Semana ISO siguiente/anterior a (anio,semana), con fecha real de por medio
+// (vía _fechaDeSemanaISO, definida más abajo) — a diferencia de "si pasa de
+// 52 brinca al 1 del año siguiente" (como hacía antes el código repetido en
+// varios lugares), esto sí respeta los años de 53 semanas ISO (como 2026)
+// en vez de saltárselas. 2026-12-22: agregado porque el corte semanal de
+// PM03 y varias pantallas de navegación por semana se brincaban la semana
+// 53/2026 entera.
+function _semanaSiguiente(anio,semana){
+  var d=_fechaDeSemanaISO(anio,semana);
+  d.setDate(d.getDate()+7);
+  return {semana:getWeekNumber(d),anio:getISOWeekYear(d)};
+}
+function _semanaAnterior(anio,semana){
+  var d=_fechaDeSemanaISO(anio,semana);
+  d.setDate(d.getDate()-7);
+  return {semana:getWeekNumber(d),anio:getISOWeekYear(d)};
+}
 function getWeeksInMonth(y,m){
   // Contar cuántos días de cada semana caen en este mes
   var conteo={};
@@ -2549,12 +2576,11 @@ function showPM03Filtros(){
 // semana de la app, ej. abrirAsignarPM02). Al moverse por semana se limpia
 // el filtro de Mes, igual que ya hacía el select de Semana.
 function _pm3MoverSemana(delta){
-  var sw=(_pm3FiltroSem||currentWeek())+delta;
-  var anio=_pm3FiltroAnio||currentYear();
-  if(sw>52){ sw-=52; anio++; }
-  else if(sw<1){ sw+=52; anio--; }
-  _pm3FiltroSem=sw;
-  _pm3FiltroAnio=anio;
+  var semBase=_pm3FiltroSem||currentWeek();
+  var anioBase=_pm3FiltroAnio||currentYear();
+  var _mov=delta>=0?_semanaSiguiente(anioBase,semBase):_semanaAnterior(anioBase,semBase);
+  _pm3FiltroSem=_mov.semana;
+  _pm3FiltroAnio=_mov.anio;
   _pm3FiltroMes=0;
   renderPM03();
 }
@@ -4803,12 +4829,10 @@ function renderKPIs(modo,kpiSem,kpiAño){
 
 
 function getUltimas8Semanas(){
-  var r=[];var sw=currentWeek();var ay=currentYear();
-  for(var i=7;i>=0;i--){
-    var s=sw-i;var y=ay;
-    if(s<=0){s+=52;y=ay-1;}
-    r.push({sem:s,año:y});
-  }
+  var r=[];
+  var w={semana:currentWeek(),anio:currentYear()};
+  r.unshift({sem:w.semana,año:w.anio});
+  for(var i=0;i<7;i++){ w=_semanaAnterior(w.anio,w.semana); r.unshift({sem:w.semana,año:w.anio}); }
   return r;
 }
 // Mapa de nombres cortos para envasado
@@ -7420,9 +7444,9 @@ function _escalarCorreccionesTemporales(){
 
   if(!pm3Temporales.length) return;
 
-  var semSiguiente=currentWeek()+1;
-  var añoSig=currentYear();
-  if(semSiguiente>52){semSiguiente=1;añoSig++;}
+  var _sigTmp=_semanaSiguiente(currentYear(),currentWeek());
+  var semSiguiente=_sigTmp.semana;
+  var añoSig=_sigTmp.anio;
 
   var modificadas=[];
 
@@ -25625,10 +25649,10 @@ function showProtocolosProximaSemana(){
 }
 
 function _protoCambiarSemana(delta){
-  var sem=(window._protoSemFiltro||currentWeek())+delta;
-  var anio=window._protoAnioFiltro||currentYear();
-  if(sem<1){ sem=52; anio--; } else if(sem>52){ sem=1; anio++; }
-  window._protoSemFiltro=sem; window._protoAnioFiltro=anio;
+  var semBase=window._protoSemFiltro||currentWeek();
+  var anioBase=window._protoAnioFiltro||currentYear();
+  var _mov=delta>=0?_semanaSiguiente(anioBase,semBase):_semanaAnterior(anioBase,semBase);
+  window._protoSemFiltro=_mov.semana; window._protoAnioFiltro=_mov.anio;
   showProtocolosProximaSemana();
 }
 
@@ -26215,10 +26239,10 @@ function abrirReprogramarPM03(id){
   var pSem=p.semana||currentWeek(), pAño=p.año||currentYear();
   var baseSem=currentWeek(), baseAño=currentYear();
   for(var i=0;i<=16;i++){
-    var s=baseSem+i, a=baseAño;
-    if(s>52){s-=52;a++;}
+    var s=baseSem, a=baseAño;
     var sel=(s===pSem&&a===pAño)?' selected':'';
     semOpts+='<option value="'+s+'-'+a+'"'+sel+'>Sem '+s+' / '+a+'</option>';
+    var _sigOpt=_semanaSiguiente(baseAño,baseSem); baseSem=_sigOpt.semana; baseAño=_sigOpt.anio;
   }
   // Técnicos
   var tecOpts=getTecnicos().map(function(u){
@@ -27106,10 +27130,12 @@ function abrirAsignarPM02(id){
     return '<option value="'+t.id+'"'+(o.tecnicoAsignado===t.id?' selected':'')+'>'+t.nombre+'</option>';
   }).join('');
 
+  var _wOptAsigPM02={semana:currentWeek(),anio:currentYear()};
   var semOpts=Array.from({length:26},function(_,i){
-    var s=currentWeek()+i, a=currentYear();
-    if(s>52){s-=52;a++;}
-    return '<option value="'+s+'"'+(o.semanaResolucion===s?' selected':'')+'>'+(i===0?'Esta semana (Sem '+s+')':'Sem '+s+' / '+a)+'</option>';
+    var s=_wOptAsigPM02.semana, a=_wOptAsigPM02.anio;
+    var _html='<option value="'+s+'"'+(o.semanaResolucion===s?' selected':'')+'>'+(i===0?'Esta semana (Sem '+s+')':'Sem '+s+' / '+a)+'</option>';
+    _wOptAsigPM02=_semanaSiguiente(_wOptAsigPM02.anio,_wOptAsigPM02.semana);
+    return _html;
   }).join('');
 
   modal.innerHTML='<div style="background:#fff;border-radius:20px 20px 0 0;padding:24px;width:100%;box-sizing:border-box">'
@@ -32823,10 +32849,12 @@ function _abrirGestorPM02Render(id,o){
   var tecOpts='<option value="">Sin asignar</option>'+tecsList.map(function(t){
     return '<option value="'+t.id+'"'+(o.tecnicoAsignado===t.id?' selected':'')+'>'+t.nombre+'</option>';
   }).join('');
+  var _wOptGestorPM02={semana:currentWeek(),anio:currentYear()};
   var semOpts=Array.from({length:26},function(_,i){
-    var s=currentWeek()+i, a=currentYear();
-    if(s>52){s-=52;a++;}
-    return '<option value="'+s+'"'+(o.semanaResolucion===s?' selected':'')+'>'+(i===0?'Esta semana':'Sem '+s+'/'+a)+'</option>';
+    var s=_wOptGestorPM02.semana, a=_wOptGestorPM02.anio;
+    var _html='<option value="'+s+'"'+(o.semanaResolucion===s?' selected':'')+'>'+(i===0?'Esta semana':'Sem '+s+'/'+a)+'</option>';
+    _wOptGestorPM02=_semanaSiguiente(_wOptGestorPM02.anio,_wOptGestorPM02.semana);
+    return _html;
   }).join('');
 
   var modal=document.createElement('div');
@@ -42600,8 +42628,8 @@ function pm3EstaBloqueada(p){
 // sin tocar nada y se avisa por consola — mejor revisar a mano que repetir
 // el incidente de origen.
 function _pm3CutoffCorte(anio,semana){
-  var s=semana+1, a=anio;
-  if(s>52){s-=52;a+=1;}
+  var _sig=_semanaSiguiente(anio,semana);
+  var s=_sig.semana, a=_sig.anio;
   var martes=_fechaDeSemanaISO(a,s);
   martes.setDate(martes.getDate()+1);
   martes.setHours(6,30,0,0);
@@ -42673,8 +42701,8 @@ function _pm3RecorrerPM03(p){
     if(!p.semanasVencidas) p.semanasVencidas=[];
     var yaMarcada=p.semanasVencidas.some(function(v){return v.semana===p.semana&&v.anio===anioActual;});
     if(!yaMarcada) p.semanasVencidas.push({semana:p.semana,anio:anioActual});
-    var s=p.semana+1, a=anioActual;
-    if(s>52){s-=52;a+=1;}
+    var _sig=_semanaSiguiente(anioActual,p.semana);
+    var s=_sig.semana, a=_sig.anio;
     // La semana siguiente ya tiene programada esta misma actividad, todavía
     // abierta: no nos movemos encima de ella — se queda parada en rojo en su
     // semana actual y sigue su ciclo normal de pedir el comentario.
