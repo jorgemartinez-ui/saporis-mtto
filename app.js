@@ -2597,6 +2597,28 @@ function renderPM03(){
   })();
   var misPlan = todas; // Todos los roles ven todas las PM03 de la semana
 
+  // Set aparte SOLO para el indicador (barra "Avance Sem X" + anillos de área)
+  // -- no para la lista de tarjetas de abajo, que sigue siendo `todas` tal
+  // cual. Agrega las PM03 que pertenecían a esta semana/mes pero el corte
+  // automático del martes 6:30 ya las recorrió a otra semana sin cerrarse
+  // (quedan marcadas en `semanasVencidas`, ver _pm3AplicarCortes). Sin esto,
+  // una semana pasada con PM03 sin cerrar mostraba 100% aquí (ya "se habían
+  // ido" de esa semana), aunque el 📊 Historial (_pm3KpiSemana, mismo
+  // criterio) sí las contaba bien. Pedido por Jorge 2026-12-22.
+  var todasIndicador = todas.concat(PM03_PLAN.filter(function(p){
+    if(p.estado==='reprogramada') return false;
+    if(semsUsar.indexOf(p.semana)>=0 && (p.año||2026)===año) return false; // ya está en `todas`
+    return (p.semanasVencidas||[]).some(function(v){return semsUsar.indexOf(v.semana)>=0 && v.anio===año;});
+  }));
+  // Mismas que arriba pero solo las que SIGUEN sin cerrar hoy -- para el
+  // cuadro de aviso antes de las tarjetas ("quedaron abiertas"). No se
+  // calcula por mes (semsUsar con varias semanas) para no complicar a cuál
+  // semana exacta pertenece cada una en el aviso -- solo semana única.
+  var _pm3VencidasBanner = (_pm3FiltroMes>0) ? [] : PM03_PLAN.filter(function(p){
+    if(p.estado==='cerrada'||p.estado==='reprogramada') return false;
+    return (p.semanasVencidas||[]).some(function(v){return v.semana===sw && v.anio===año;});
+  });
+
   // Selector de filtros
   var meses=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
   var semOpts='<option value="">Sem actual</option>'+Array.from({length:52},function(_,i){
@@ -2619,9 +2641,9 @@ function renderPM03(){
     return true;
   });
 
-  // Barra de avance
-  var totalSem=todas.length;
-  var ejec=todas.filter(function(p){return p.estado==='cerrada';}).length;
+  // Barra de avance -- usa todasIndicador (incluye vencidas movidas), no `todas`
+  var totalSem=todasIndicador.length;
+  var ejec=todasIndicador.filter(function(p){return p.estado==='cerrada';}).length;
   var pct=totalSem>0?Math.round((ejec/totalSem)*100):0;
   var colBar=pct>=100?'#16a34a':pct>=50?'#d97706':'#2563eb';
 
@@ -2659,10 +2681,11 @@ function renderPM03(){
   // Ejecutadas apiladas a la izquierda (chicas) y a la derecha, 3 renglones
   // con anillo de progreso por área (Fabricación / Envasado / Serv.+Instal.),
   // cada uno con semáforo verde≥80%, amarillo 40-79%, rojo <40% (gris si esa
-  // área no tiene PM03 esta semana). Se calcula sobre `todas` (ya acotado a la
-  // semana/mes/año elegidos, igual que la barra de avance de arriba).
+  // área no tiene PM03 esta semana). Se calcula sobre `todasIndicador` (ya
+  // acotado a la semana/mes/año elegidos + vencidas movidas, igual que la
+  // barra de avance de arriba -- no sobre `todas`, para que coincida).
   var _pm3AreaStats=function(matchFn){
-    var items=todas.filter(matchFn);
+    var items=todasIndicador.filter(matchFn);
     return {tot:items.length, ej:items.filter(function(p){return p.estado==='cerrada';}).length};
   };
   var _pm3AreaRingHTML=function(label,st){
@@ -2685,7 +2708,7 @@ function renderPM03(){
   var _pm3StServ = _pm3AreaStats(function(p){return p.area==='servicios'||p.area==='instalaciones';});
   html+='<div style="display:flex;gap:10px;padding:0 16px 10px">'
     +'<div style="display:flex;flex-direction:column;gap:8px;width:92px;flex-shrink:0">'
-    +'<div class="kpi-card" style="border-top:3px solid var(--mo);padding:10px 6px"><div class="kpi-num" style="color:var(--mo);font-size:22px">'+todas.length+'</div><div class="kpi-label">Total</div></div>'
+    +'<div class="kpi-card" style="border-top:3px solid var(--mo);padding:10px 6px"><div class="kpi-num" style="color:var(--mo);font-size:22px">'+totalSem+'</div><div class="kpi-label">Total</div></div>'
     +'<div class="kpi-card" style="border-top:3px solid var(--vd);padding:10px 6px"><div class="kpi-num" style="color:var(--vd);font-size:22px">'+ejec+'</div><div class="kpi-label">Ejecutadas</div></div>'
     +'</div>'
     +'<div style="flex:1;display:flex;flex-direction:column;gap:6px;justify-content:center">'
@@ -2694,6 +2717,20 @@ function renderPM03(){
     +_pm3AreaRingHTML('Serv. + Instal.',_pm3StServ)
     +'</div>'
     +'</div>';
+
+  // Cuadro de aviso: PM03 de ESTA semana que el corte del martes 6:30 ya
+  // recorrió a otra semana sin cerrarse y SIGUEN sin cerrar hoy -- para que
+  // se puedan revisar de un vistazo sin tener que ir a buscarlas a la semana
+  // nueva donde ahora viven. Reusa el mismo modal que ya existe en el 📊
+  // Historial (_pm3VerVencidasSemana). Solo en vista de semana única (no mes),
+  // pedido por Jorge 2026-12-22 como alternativa más sencilla a listarlas
+  // junto con las tarjetas de abajo.
+  if(_pm3VencidasBanner.length){
+    html+='<div onclick="_pm3VerVencidasSemana('+año+','+sw+')" style="margin:0 16px 10px;background:#fef2f2;border:1.5px solid #fecaca;border-radius:10px;padding:10px 12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px">'
+      +'<span style="font-size:.8rem;font-weight:700;color:#991b1b">⚠️ '+_pm3VencidasBanner.length+' PM03 de esta semana quedaron sin cerrar</span>'
+      +'<span style="font-size:.75rem;color:#991b1b;flex-shrink:0">Ver ›</span>'
+      +'</div>';
+  }
 
   // Filtros de estado, técnico y línea
   html+='<div style="display:flex;gap:6px;padding:0 16px 10px;flex-wrap:wrap">'
@@ -4106,7 +4143,36 @@ function renderKPIs(modo,kpiSem,kpiAño){
   var pm02Abi=pm02All.filter(function(o){return o.estado!=='cerrada';}).length;
   var pm02PctCie=pm02All.length?Math.round((pm02Cer/pm02All.length)*100):0;
   var colCie=pm02PctCie>=80?'#16a34a':'#d97706';
-  var pm03List=byPeriod(PM03_PLAN).filter(function(p){return !p.esInspeccion;});
+  // Igual que byPeriod, pero además cuenta una PM03 en el periodo elegido si
+  // esa semana aparece en su `semanasVencidas` -- se agrega ahí cuando el
+  // corte automático del martes 6:30 la recorre sin cerrarse (ver
+  // _pm3AplicarCortes/_pm3RecorrerPM03), y su campo `semana` ya cambió al de
+  // la semana siguiente. Sin esto, una semana pasada con PM03 sin cerrar
+  // terminaba mostrando 100% aquí (las sin cerrar ya "se habían ido" de esa
+  // semana), aunque el Historial (_pm3KpiSemana, mismo criterio) sí las
+  // contaba bien. Solo aplica a PM03 -- ORDENES (otsAll, MTTR, etc.) no tiene
+  // este mecanismo, por eso se queda con byPeriod normal. Pedido por Jorge
+  // 2026-12-22.
+  function pm03BelongsToPeriod(p){
+    var pA=p.año||p.anio||new Date(p.ts||0).getFullYear();
+    if(todoElAnio) return pA===ano;
+    if(swArr && swArr.length) return swArr.indexOf(p.semana)>=0 && pA===ano;
+    if(swNum>0) return p.semana===swNum && pA===ano;
+    return pA===ano;
+  }
+  function pm03VencidaEnPeriod(p){
+    if(!p.semanasVencidas||!p.semanasVencidas.length) return false;
+    return p.semanasVencidas.some(function(v){
+      if(todoElAnio) return v.anio===ano;
+      if(swArr && swArr.length) return swArr.indexOf(v.semana)>=0 && v.anio===ano;
+      if(swNum>0) return v.semana===swNum && v.anio===ano;
+      return v.anio===ano;
+    });
+  }
+  var pm03List=PM03_PLAN.filter(function(p){
+    if(p.esInspeccion) return false;
+    return pm03BelongsToPeriod(p) || pm03VencidaEnPeriod(p);
+  });
   var pm03Eje=pm03List.filter(function(p){return p.estado==='cerrada';}).length;
   var pm03Total=pm03List.length;
   // Para semana actual: usar día de hoy. Para semana pasada: usar día 5 (sábado = semana completa)
