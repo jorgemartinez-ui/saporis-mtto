@@ -16743,7 +16743,15 @@ function syncSupabase(){
     // Mismo caso en el tablero principal de PM03 (screen-pm03/renderPM03) —
     // faltaba este refresco: quien entraba rápido veía tarjetas en blanco o con
     // el color/semana viejos hasta volver a entrar a la pantalla.
-    if(document.getElementById('screen-pm03')&&document.getElementById('screen-pm03').classList.contains('active')) renderPM03();
+    if(document.getElementById('screen-pm03')&&document.getElementById('screen-pm03').classList.contains('active')){
+      renderPM03();
+      // Igual que al abrir el botón PM03 (showPM03) -- si justo acaba de llegar
+      // por este sync el semanasVencidas de alguna PM03 que antes no se veía
+      // localmente, que no se quede sin preguntarse hasta la próxima entrada a
+      // la pantalla (reportado por Jorge 2026-12-22: entró antes de que
+      // terminara de sincronizar y no le preguntó esa vez).
+      _pm3PedirMotivosPendientes();
+    }
     // Mismo caso en Plan Mtto (screen-plan/#plan-content): el Calendario (por
     // línea o Completo) ahora también depende de 'pm03' (ver showPlanCalendario),
     // así que debe repintarse en cuanto este sync termine -- respetando la vista
@@ -42702,10 +42710,47 @@ function _pm3PendientesDeMotivo(){
 function _pm3PedirMotivosPendientes(){
   var pendientes=_pm3PendientesDeMotivo();
   if(!pendientes.length) return;
-  var hayCambios=false;
-  pendientes.forEach(function(p){
+  // Antes se usaba prompt() nativo uno por uno -- varios navegadores bloquean
+  // en silencio los siguientes prompt()/alert()/confirm() de una misma pestaña
+  // si se cancelan varios seguidos rápido (anti-spam de diálogos), así que con
+  // 5+ pendientes de golpe se podía dejar de preguntar sin error visible ni
+  // forma de notarlo (reportado por Jorge 2026-12-22: dejó de pedírsele tras
+  // haberse cancelado antes en el mismo dispositivo). Se cambia a un cuadro
+  // propio (mismo estilo que _pm3AvisarBacklogCorte) con un campo por PM03.
+  if(document.getElementById('modal-pm3-motivos')) return; // ya está abierto
+  window._pm3MotivosPendientes=pendientes;
+  var filas=pendientes.map(function(p,i){
     var semsTxt=p.semanasVencidas.map(function(v){return 'Sem '+v.semana+'/'+v.anio;}).join(', ');
-    var motivo=prompt('⚠️ '+(p.componente||'General')+' — '+(p.actividad||'—')+'\nNo se cerró a tiempo ('+semsTxt+').\n\n¿Por qué no se ejecutó? (si cancelas, se te volverá a preguntar la próxima vez)');
+    return '<div style="border:1px solid #e5e7eb;border-radius:10px;padding:10px;margin-bottom:10px">'
+      +'<div style="font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase;margin-bottom:2px">'+(p.linea||'—')+'</div>'
+      +'<div style="font-size:13px;font-weight:700;color:#1a3c5e;margin-bottom:2px">'+(p.componente||'General')+' — '+(p.actividad||'—')+'</div>'
+      +'<div style="font-size:11px;color:#6b7280;margin-bottom:6px">'+(p.tecnicoNombre||'Sin asignar')+' · No se cerró a tiempo ('+semsTxt+')</div>'
+      +'<textarea id="pm3-motivo-'+i+'" placeholder="¿Por qué no se ejecutó?" style="width:100%;box-sizing:border-box;border:1px solid #d1d5db;border-radius:8px;padding:8px;font-size:12px;font-family:inherit;min-height:50px"></textarea>'
+      +'</div>';
+  }).join('');
+  var modal=document.createElement('div');
+  modal.id='modal-pm3-motivos';
+  modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:flex-end';
+  modal.innerHTML='<div style="background:#fff;border-radius:20px 20px 0 0;padding:24px;width:100%;box-sizing:border-box;max-height:80vh;overflow:auto">'
+    +'<div style="font-family:Nunito,sans-serif;font-size:17px;font-weight:800;color:#1a3c5e;margin-bottom:4px">⚠️ '+pendientes.length+' PM03 sin comentario</div>'
+    +'<div style="font-size:12px;color:#6b7280;margin-bottom:12px">No se cerraron a tiempo y todavía no tienen explicación. Las que dejes en blanco se te volverán a preguntar después:</div>'
+    +'<div>'+filas+'</div>'
+    +'<div style="display:flex;gap:10px;margin-top:4px">'
+    +'<button onclick="var m=document.getElementById(\'modal-pm3-motivos\');if(m)m.remove();window._pm3MotivosPendientes=null;" style="flex:1;padding:13px;background:#f3f4f6;border:none;border-radius:11px;cursor:pointer">Después</button>'
+    +'<button onclick="_pm3GuardarMotivosPendientes()" style="flex:1;padding:13px;background:#1e3a8a;color:#fff;border:none;border-radius:11px;font-weight:700;cursor:pointer">Guardar</button>'
+    +'</div></div>';
+  document.body.appendChild(modal);
+}
+
+// Botón "Guardar" del cuadro de arriba -- guarda solo las que sí se llenaron;
+// las que se dejaron en blanco siguen pendientes y se volverán a mostrar la
+// próxima vez que se cumplan las condiciones de _pm3PendientesDeMotivo().
+function _pm3GuardarMotivosPendientes(){
+  var pendientes=window._pm3MotivosPendientes||[];
+  var hayCambios=false;
+  pendientes.forEach(function(p,i){
+    var el=document.getElementById('pm3-motivo-'+i);
+    var motivo=el?el.value:'';
     if(motivo&&motivo.trim()){
       p.motivoRecorrido=motivo.trim();
       p._editadoTs=Date.now();
@@ -42713,6 +42758,8 @@ function _pm3PedirMotivosPendientes(){
       hayCambios=true;
     }
   });
+  var m=document.getElementById('modal-pm3-motivos'); if(m) m.remove();
+  window._pm3MotivosPendientes=null;
   if(hayCambios) saveDB('pm03_plan',PM03_PLAN);
 }
 
