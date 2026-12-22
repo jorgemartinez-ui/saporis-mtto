@@ -2643,7 +2643,12 @@ function renderPM03(){
 
   // Barra de avance -- usa todasIndicador (incluye vencidas movidas), no `todas`
   var totalSem=todasIndicador.length;
-  var ejec=todasIndicador.filter(function(p){return p.estado==='cerrada';}).length;
+  // Castigo permanente (pedido explícito por Jorge 2026-12-22): una PM03 que
+  // se movió de esta semana sin cerrarse (no está en `todas`, solo llegó por
+  // semanasVencidas) NUNCA cuenta como ejecutada aquí, aunque ya se haya
+  // cerrado después -- solo las que nunca se movieron (siguen en `todas`)
+  // cuentan por su estado actual.
+  var ejec=todas.filter(function(p){return p.estado==='cerrada';}).length;
   var pct=totalSem>0?Math.round((ejec/totalSem)*100):0;
   var colBar=pct>=100?'#16a34a':pct>=50?'#d97706':'#2563eb';
 
@@ -2681,12 +2686,14 @@ function renderPM03(){
   // Ejecutadas apiladas a la izquierda (chicas) y a la derecha, 3 renglones
   // con anillo de progreso por área (Fabricación / Envasado / Serv.+Instal.),
   // cada uno con semáforo verde≥80%, amarillo 40-79%, rojo <40% (gris si esa
-  // área no tiene PM03 esta semana). Se calcula sobre `todasIndicador` (ya
-  // acotado a la semana/mes/año elegidos + vencidas movidas, igual que la
-  // barra de avance de arriba -- no sobre `todas`, para que coincida).
+  // área no tiene PM03 esta semana). Total se calcula sobre `todasIndicador`
+  // (ya acotado a la semana/mes/año elegidos + vencidas movidas), pero
+  // ejecutadas solo sobre `todas` -- castigo permanente, igual que la barra
+  // de avance de arriba: una vencida nunca cuenta como ejecutada aquí.
   var _pm3AreaStats=function(matchFn){
     var items=todasIndicador.filter(matchFn);
-    return {tot:items.length, ej:items.filter(function(p){return p.estado==='cerrada';}).length};
+    var ejItems=todas.filter(matchFn);
+    return {tot:items.length, ej:ejItems.filter(function(p){return p.estado==='cerrada';}).length};
   };
   var _pm3AreaRingHTML=function(label,st){
     var pctA = st.tot>0 ? Math.round(st.ej/st.tot*100) : 0;
@@ -4169,11 +4176,23 @@ function renderKPIs(modo,kpiSem,kpiAño){
       return v.anio===ano;
     });
   }
-  var pm03List=PM03_PLAN.filter(function(p){
+  var pm03ListDirecto=PM03_PLAN.filter(function(p){
     if(p.esInspeccion) return false;
-    return pm03BelongsToPeriod(p) || pm03VencidaEnPeriod(p);
+    return pm03BelongsToPeriod(p);
   });
-  var pm03Eje=pm03List.filter(function(p){return p.estado==='cerrada';}).length;
+  var pm03ListVencidaExtra=PM03_PLAN.filter(function(p){
+    if(p.esInspeccion) return false;
+    if(pm03BelongsToPeriod(p)) return false; // ya está en pm03ListDirecto
+    return pm03VencidaEnPeriod(p);
+  });
+  var pm03List=pm03ListDirecto.concat(pm03ListVencidaExtra);
+  // Castigo permanente (pedido explícito por Jorge 2026-12-22): una PM03 que
+  // se movió de este periodo sin cerrarse (pm03ListVencidaExtra) NUNCA cuenta
+  // como ejecutada para este periodo, aunque ya se haya cerrado después
+  // (tarde, en su semana nueva) -- antes se le daba crédito retroactivo y
+  // tapaba el verdadero % de cumplimiento histórico. Solo las que nunca se
+  // movieron (pm03ListDirecto) cuentan por su estado actual.
+  var pm03Eje=pm03ListDirecto.filter(function(p){return p.estado==='cerrada';}).length;
   var pm03Total=pm03List.length;
   // Para semana actual: usar día de hoy. Para semana pasada: usar día 5 (sábado = semana completa)
   var semanaSeleccionada = swNum||sw;
@@ -29052,17 +29071,25 @@ function _pm3CadenaResuelta(p){
 // Historial del KPI #1 (Cumplimiento Mtto preventivo) — calculado al vuelo,
 // sin tabla nueva en Supabase. Una PM03 "pertenece" a la semana en que
 // originalmente le tocaba (aunque el corte automático la haya recorrido a una
-// semana posterior sin cerrarse — ver _pm3AplicarCortes) y cuenta como
-// cumplida si, donde sea que haya terminado, su estado ya es 'cerrada'.
+// semana posterior sin cerrarse — ver _pm3AplicarCortes). CASTIGO PERMANENTE
+// (pedido explícito por Jorge 2026-12-22, reemplaza el criterio anterior de
+// "cuenta como cumplida si, donde sea que haya terminado, ya está cerrada"):
+// si el corte tuvo que moverla de esta semana (aparece en semanasVencidas),
+// NUNCA cuenta como cumplida para ESTA semana, aunque después sí se cierre
+// -- ya tarde, en su semana nueva. Solo las que nunca se movieron de aquí
+// cuentan según su estado actual (cerrada = cumplida a tiempo).
 // ================================================================
 function _pm3KpiSemana(anio,semana){
-  var pertenece=(PM03_PLAN||[]).filter(function(p){
+  var directas=(PM03_PLAN||[]).filter(function(p){
     if(p.esInspeccion) return false;
-    if(p.semana===semana&&(p.año||p.anio)===anio) return true;
+    return p.semana===semana&&(p.año||p.anio)===anio;
+  });
+  var vencidas=(PM03_PLAN||[]).filter(function(p){
+    if(p.esInspeccion) return false;
     return (p.semanasVencidas||[]).some(function(v){return v.semana===semana&&v.anio===anio;});
   });
-  var total=pertenece.length;
-  var ejecutadas=pertenece.filter(function(p){return p.estado==='cerrada';}).length;
+  var total=directas.length+vencidas.length;
+  var ejecutadas=directas.filter(function(p){return p.estado==='cerrada';}).length;
   return {total:total,ejecutadas:ejecutadas,pct:total>0?Math.round((ejecutadas/total)*100):null};
 }
 
@@ -29179,6 +29206,7 @@ function _pm3VerVencidasSemana(anio,semana){
   var rows=items.map(function(p){
     var tieneMotivo=!!p.motivoRecorrido;
     return '<div onclick="document.getElementById(\'modal-pm3-vencidas-sem\').remove();showDetallePM03(\''+p.id+'\')" style="background:#fff;border:1px solid #e5e7eb;border-left:4px solid #7f1d1d;border-radius:8px;padding:10px;margin-bottom:8px;cursor:pointer">'
+      +'<div style="font-size:10px;font-weight:700;color:#9ca3af;text-transform:uppercase;margin-bottom:2px">'+(p.linea||'—')+'</div>'
       +'<div style="font-size:12px;font-weight:700;color:#1a3c5e;margin-bottom:2px">'+(p.componente||'General')+' — '+(p.actividad||'—')+'</div>'
       +'<div style="font-size:11px;color:#6b7280;margin-bottom:4px">'+(p.tecnicoNombre||'Sin asignar')+' · Estado: '+(p.estado||'—')+'</div>'
       +'<div style="font-size:11px;color:'+(tieneMotivo?'#374151':'#dc2626')+';font-style:'+(tieneMotivo?'normal':'italic')+'">'+(tieneMotivo?('💬 '+p.motivoRecorrido):'⚠️ Sin comentario aún')+'</div>'
