@@ -2725,6 +2725,32 @@ function renderPM03(){
     +'</div>'
     +'</div>';
 
+  // Tabla compacta de técnicos: cuántas PM03 tiene asignadas esta semana y
+  // cuántas ya resolvió, para administrar el reparto de carga al asignar.
+  // Solo admin/super y solo en vista de semana única (no mes) -- mismo
+  // alcance que el aviso de vencidas de abajo. Nombre corto (primer nombre
+  // solamente) y en una sola franja con saltos de línea automáticos para que
+  // quepa en pantallas angostas. Pedido por Jorge 2026-12-23.
+  if(isAdmin && _pm3FiltroMes===0){
+    var _pm3PorTec={};
+    var _pm3SinAsigTabla=0;
+    todas.forEach(function(p){
+      if(!p.tecnicoId){ _pm3SinAsigTabla++; return; }
+      if(!_pm3PorTec[p.tecnicoId]) _pm3PorTec[p.tecnicoId]={nombre:(p.tecnicoNombre||'—').split(' ')[0],tot:0,ej:0};
+      _pm3PorTec[p.tecnicoId].tot++;
+      if(p.estado==='cerrada') _pm3PorTec[p.tecnicoId].ej++;
+    });
+    var _pm3TecFilas=Object.keys(_pm3PorTec).map(function(k){return _pm3PorTec[k];}).sort(function(a,b){return a.nombre.localeCompare(b.nombre);});
+    if(_pm3TecFilas.length||_pm3SinAsigTabla>0){
+      html+='<div style="padding:0 16px 10px"><div style="background:#f9fafb;border-radius:10px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:4px 14px">'
+        +_pm3TecFilas.map(function(t){
+          return '<span style="font-size:11px;color:#374151;white-space:nowrap"><b>'+t.nombre+'</b> '+t.ej+'/'+t.tot+'</span>';
+        }).join('')
+        +(_pm3SinAsigTabla>0?'<span style="font-size:11px;color:#b45309;white-space:nowrap"><b>Sin asignar</b> '+_pm3SinAsigTabla+'</span>':'')
+        +'</div></div>';
+    }
+  }
+
   // Cuadro de aviso: PM03 de ESTA semana que el corte del martes 6:30 ya
   // recorrió a otra semana sin cerrarse y SIGUEN sin cerrar hoy -- para que
   // se puedan revisar de un vistazo sin tener que ir a buscarlas a la semana
@@ -2757,14 +2783,18 @@ function renderPM03(){
   if(isAdmin){
     if(window._pm3MultiMode){
       var nSel=Object.keys(window._pm3MultiSel||{}).length;
-      html+='<div style="background:#ede9fe;border:1.5px solid #7c3aed;border-radius:10px;margin:0 16px 10px;padding:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
-        +'<span style="font-size:.8rem;font-weight:700;color:#5b21b6;flex:1 1 100%">✅ '+nSel+' seleccionada(s)</span>'
+      var _pm3Perm=!!window._pm3MultiPermanente;
+      html+='<div style="background:'+(_pm3Perm?'#fef3c7':'#ede9fe')+';border:1.5px solid '+(_pm3Perm?'#d97706':'#7c3aed')+';border-radius:10px;margin:0 16px 10px;padding:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
+        +'<span style="font-size:.8rem;font-weight:700;color:'+(_pm3Perm?'#92400e':'#5b21b6')+';flex:1 1 100%">'+(_pm3Perm?'♾️ ':'✅ ')+nSel+' seleccionada(s)'+(_pm3Perm?' — se liga a futuro':'')+'</span>'
         +'<select id="pm3-multi-tec" class="form-control" style="flex:1;padding:6px;font-size:.82rem"><option value="">Técnico…</option>'+getTecnicos().map(function(u){return '<option value="'+u.id+'">'+u.nombre+'</option>';}).join('')+'</select>'
-        +'<button onclick="asignarMultiplesPM03()" style="padding:7px 12px;border-radius:8px;border:none;background:#7c3aed;color:#fff;font-weight:700;font-size:.8rem;cursor:pointer">Asignar</button>'
-        +'<button onclick="_pm3ToggleMultiMode()" style="padding:7px 12px;border-radius:8px;border:1.5px solid #7c3aed;background:#fff;color:#5b21b6;font-weight:700;font-size:.8rem;cursor:pointer">Cancelar</button>'
+        +'<button onclick="asignarMultiplesPM03()" style="padding:7px 12px;border-radius:8px;border:none;background:'+(_pm3Perm?'#d97706':'#7c3aed')+';color:#fff;font-weight:700;font-size:.8rem;cursor:pointer">Asignar</button>'
+        +'<button onclick="_pm3ToggleMultiMode()" style="padding:7px 12px;border-radius:8px;border:1.5px solid '+(_pm3Perm?'#d97706':'#7c3aed')+';background:#fff;color:'+(_pm3Perm?'#92400e':'#5b21b6')+';font-weight:700;font-size:.8rem;cursor:pointer">Cancelar</button>'
         +'</div>';
     } else {
-      html+='<div style="padding:0 16px 10px"><button onclick="_pm3ToggleMultiMode()" style="padding:6px 12px;border-radius:20px;border:1.5px solid #7c3aed;background:#fff;color:#5b21b6;font-size:.78rem;font-weight:600;cursor:pointer">✅ Asignar varias</button></div>';
+      html+='<div style="padding:0 16px 10px;display:flex;gap:6px;flex-wrap:wrap">'
+        +'<button onclick="_pm3ToggleMultiMode(false)" style="padding:6px 12px;border-radius:20px;border:1.5px solid #7c3aed;background:#fff;color:#5b21b6;font-size:.78rem;font-weight:600;cursor:pointer">✅ Asignar varias</button>'
+        +'<button onclick="_pm3ToggleMultiMode(true)" style="padding:6px 12px;border-radius:20px;border:1.5px solid #d97706;background:#fff;color:#92400e;font-size:.78rem;font-weight:600;cursor:pointer">♾️ Asignar permanentemente</button>'
+        +'</div>';
     }
   }
 
@@ -2819,10 +2849,15 @@ function renderPM03(){
   cont.innerHTML=html;
 }
 
-// Asignación múltiple de PM03 desde la lista por semana -- pedido por Jorge 2026-12-03
-function _pm3ToggleMultiMode(){
+// Asignación múltiple de PM03 desde la lista por semana -- pedido por Jorge 2026-12-03.
+// permanente=true (botón "♾️ Asignar permanentemente", pedido 2026-12-23): mismo
+// modo de selección, pero al guardar también liga al técnico elegido cualquier
+// otra PM03 de la misma línea+equipo+actividad desde esta semana hacia
+// adelante (ver asignarMultiplesPM03).
+function _pm3ToggleMultiMode(permanente){
   window._pm3MultiMode = !window._pm3MultiMode;
   window._pm3MultiSel = {};
+  window._pm3MultiPermanente = window._pm3MultiMode ? !!permanente : false;
   renderPM03();
 }
 function _pm3ToggleSel(id){
@@ -2837,11 +2872,38 @@ function asignarMultiplesPM03(){
   var tecId=tecSel.value, tecNom=tecSel.options[tecSel.selectedIndex].text;
   var ids=Object.keys(window._pm3MultiSel||{});
   if(!ids.length){showAlert('Selecciona al menos una PM03','error');return;}
+  var permanente=!!window._pm3MultiPermanente;
   var afectadas=[];
+  var vistos={};
   ids.forEach(function(id){
     var p=PM03_PLAN.find(function(x){return x.id===id;});
-    if(p){p.tecnicoId=tecId;p.tecnicoNombre=tecNom;afectadas.push(p);}
+    if(!p||vistos[p.id]) return;
+    vistos[p.id]=true;
+    p.tecnicoId=tecId;p.tecnicoNombre=tecNom;afectadas.push(p);
   });
+  // "Asignar permanentemente" (pedido por Jorge 2026-12-23): además de las
+  // seleccionadas, liga esta misma persona a cualquier otra PM03 de la misma
+  // línea+equipo+actividad (comparación sin acentos/mayúsculas, ver
+  // _normTxtAct) desde la semana de cada seleccionada hacia adelante --
+  // las semanas anteriores NUNCA se tocan (regla de la app: lo que ya pasó es
+  // historial). Tampoco pisa PM03 ya cerradas.
+  if(permanente){
+    ids.forEach(function(id){
+      var origen=PM03_PLAN.find(function(x){return x.id===id;});
+      if(!origen) return;
+      var nLinea=_normTxtAct(origen.linea), nComp=_normTxtAct(origen.componente), nAct=_normTxtAct(origen.actividad);
+      var keyDesde=(origen.año||origen.anio||currentYear())*100+(origen.semana||0);
+      PM03_PLAN.forEach(function(p){
+        if(vistos[p.id]) return;
+        if(p.estado==='cerrada') return;
+        if(_normTxtAct(p.linea)!==nLinea||_normTxtAct(p.componente)!==nComp||_normTxtAct(p.actividad)!==nAct) return;
+        var keyP=(p.año||p.anio||currentYear())*100+(p.semana||0);
+        if(keyP<keyDesde) return;
+        vistos[p.id]=true;
+        p.tecnicoId=tecId;p.tecnicoNombre=tecNom;afectadas.push(p);
+      });
+    });
+  }
   saveDB('pm03_plan',PM03_PLAN);
   // Fix 2026-12-04: igual que en _pm3GuardarFirmasOverride — antes de reguardar cada
   // PM03 afectada (savePM03Supa), si este dispositivo todavía no confirmó en esta
@@ -2851,7 +2913,7 @@ function asignarMultiplesPM03(){
   var pendientes=afectadas.length;
   function _terminar(){
     showAlert('Asignadas '+afectadas.length+' PM03 a '+tecNom);
-    window._pm3MultiMode=false; window._pm3MultiSel={};
+    window._pm3MultiMode=false; window._pm3MultiSel={}; window._pm3MultiPermanente=false;
     renderPM03();
   }
   if(!pendientes){ _terminar(); return; }
