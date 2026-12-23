@@ -16784,7 +16784,15 @@ function syncSupabase(){
   _sincronizarOrdenes();
   function _sincronizarPM03Plan(){
   supaFetchPaginado('pm03_plan','order=semana.asc&select=actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,unidad_id',1000).then(function(rows){
-    if(!rows){_syncPantallaFallo('pm03',_sincronizarPM03Plan);return;}
+    // 2026-12-23: antes solo "rows null/undefined" contaba como falla -- una
+    // respuesta 200 con lista vacía (ej. un hipo de permisos/RLS que no tira
+    // error pero tampoco deja ver nada) se tomaba como "ya cargó bien y no hay
+    // nada", mostrando el tablero de PM03 en ceros de verdad (reportado por
+    // Jorge). Si viene vacía Y en ese momento no se confirma sesión real
+    // (_supaUsandoTokenReal), no es confiable -- se trata igual que una falla
+    // (muestra "Sin conexión" en vez de un tablero en ceros). Una lista vacía
+    // CON sesión real confirmada sigue aceptándose tal cual, como antes.
+    if(!rows || (rows.length===0 && !_supaUsandoTokenReal())){_syncPantallaFallo('pm03',_sincronizarPM03Plan);return;}
     var localPM03=loadDB('pm03_plan',[]);
     // Preservar PM03 locales que NO llegaron a Supabase (save pendiente) y
     // reintentar guardarlas -- antes esta sincronización reemplazaba toda la
@@ -16808,8 +16816,13 @@ function syncSupabase(){
     // viejas el avance que otro dispositivo ya había guardado.
     if(puedeResubir&&localSoloPM03.length&&_supaUsandoTokenReal()){
       console.log('Reintentando sync de '+localSoloPM03.length+' PM03 locales no sincronizadas');
+      // 2026-12-23: antes resubía con savePM03Supa directo, sin comparar contra
+      // el estado real del servidor -- mismo hueco que ya tenía 'ordenes' y se
+      // cerró hoy. Ya existía _reintentarPM03ConChequeo (usado solo en la cola
+      // de reintentos manual); se reusa aquí para que tampoco este resync
+      // automático pise un avance más reciente del servidor con una copia vieja.
       setTimeout(function(){
-        localSoloPM03.forEach(function(p){ savePM03Supa(p,true); });
+        localSoloPM03.forEach(_reintentarPM03ConChequeo);
       },2000);
     }
     PM03_PLAN=rows.map(function(r){
@@ -16968,8 +16981,11 @@ function syncSupabase(){
     if(pm03AparecioDuranteSync.length){
       console.log('Conservando '+pm03AparecioDuranteSync.length+' PM03 creada(s) en otra sesión durante este sync');
       PM03_PLAN=PM03_PLAN.concat(pm03AparecioDuranteSync);
+      // 2026-12-23: misma comparación contra el servidor antes de resubir (ver
+      // nota arriba) -- igual que en 'ordenes', normalmente son PM03 recién
+      // creadas (sí deberían subir), no cuesta nada confirmarlo primero también aquí.
       if(_supaUsandoTokenReal()) setTimeout(function(){
-        pm03AparecioDuranteSync.forEach(function(p){ savePM03Supa(p,true); });
+        pm03AparecioDuranteSync.forEach(_reintentarPM03ConChequeo);
       }, 500);
     }
     // Fotos y las 4 firmas (imagen) NUNCA vienen en este SELECT masivo (ver
@@ -34662,11 +34678,16 @@ function renderResumenTecnicosOT(){
     window._rtFecha = filtFecha;
   }
 
-  // Calcular rango con corte a las 6:30am
+  // Calcular rango con corte a las 9:00am -- SOLO para este reporte (a
+  // petición de Jorge 2026-12-23): su junta con técnicos es a las 9am y
+  // algunos todavía cargan pendientes del día anterior entre 6:30 y 9. El
+  // corte de 6:30am que usa el resto de la app (fechaLocal, PM03 por
+  // Reprogramar, DOR, checklists, etc.) NO se toca -- este rango es propio
+  // de renderResumenTecnicosOT, nada más.
   var tsDesde, tsHasta;
   if(filtFecha){
-    // Día seleccionado: desde filtFecha 06:30 hasta filtFecha+1 06:30
-    var d = new Date(filtFecha + 'T06:30:00');
+    // Día seleccionado: desde filtFecha 09:00 hasta filtFecha+1 09:00
+    var d = new Date(filtFecha + 'T09:00:00');
     tsDesde = d.getTime();
     tsHasta = tsDesde + 86400000; // +24h
   } else if(filtSem){
@@ -34679,12 +34700,13 @@ function renderResumenTecnicosOT(){
     var dayOfWeek = jan4.getDay() || 7;
     var lunessem1 = new Date(jan4.getTime() - (dayOfWeek-1)*86400000);
     var lunesSem = new Date(lunessem1.getTime() + (sem-1)*7*86400000);
-    lunesSem.setHours(6,30,0,0);
+    lunesSem.setHours(9,0,0,0);
     tsDesde = lunesSem.getTime();
     tsHasta = tsDesde + 7*86400000;
   }
 
-  // Fechas de "día laboral" (6:30am—6:30am, ver fechaLocal) cubiertas por el período,
+  // Fechas de "día laboral" (según fechaLocal, que sigue usando su propio corte de
+  // 6:30am sin cambios) cubiertas por el período de ESTE reporte (ahora 9am—9am) --
   // para repartir por día real las horas de trabajos de varios días (PM02/PM03) y el
   // tiempo de checklists / registro de agua, en vez de cargarlas todas al día de cierre.
   var fechasPeriodo = [];
@@ -34920,7 +34942,7 @@ function renderResumenTecnicosOT(){
   var tottot=rows.reduce(function(a,r){return a+r.total;},0);
   var tothrs=rows.reduce(function(a,r){return a+parseFloat(r.horas);},0).toFixed(1);
 
-  var periodoLabel = filtFecha ? filtFecha + ' (6:30am — 6:30am)'
+  var periodoLabel = filtFecha ? filtFecha + ' (9:00am — 9:00am)'
     : 'Sem '+filtSem+' / '+filtAño;
 
   cont.innerHTML = '<div style="background:#fff;border-radius:12px;border:1px solid #e5e7eb;padding:14px">'
