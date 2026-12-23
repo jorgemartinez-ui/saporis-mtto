@@ -16653,8 +16653,14 @@ function syncSupabase(){
     // siguiente sync -- nunca se sube a ciegas.
     if(localSoloIds.length && _supaUsandoTokenReal() && !soloConservar){
       console.log('Reintentando sync de '+localSoloIds.length+' órdenes locales no sincronizadas');
+      // 2026-12-23: antes resubía con saveOrdenSupa directo, sin comparar
+      // contra el estado real del servidor -- mismo hueco que ya se había
+      // cerrado para la cola de reintentos manual (_reintentarOrdenConChequeo),
+      // pero no para este resync automático. Se usa la misma función para que
+      // tampoco aquí se pise un avance más reciente del servidor con una copia
+      // local vieja (caso PM02-261118-6088).
       setTimeout(function(){
-        localSoloIds.forEach(function(o){ saveOrdenSupa(o,true); });
+        localSoloIds.forEach(_reintentarOrdenConChequeo);
       }, 2000);
     }
     // Filter out locally-deleted orders
@@ -16679,8 +16685,11 @@ function syncSupabase(){
     }).concat(localSoloIds.map(function(l){
       // Intentar resync de estas órdenes -- mismo cuidado que arriba: solo con
       // sesión real confirmada, y en silencio (ver nota arriba). Tampoco aquí si
-      // soloConservar=true (no se pudo confirmar que no esté ya borrada).
-      if(_supaUsandoTokenReal()&&!soloConservar) setTimeout(function(){ saveOrdenSupa(l,true); }, 500);
+      // soloConservar=true (no se pudo confirmar que no esté ya borrada). Y,
+      // 2026-12-23, con la misma comparación contra el estado real del servidor
+      // que ya usa la cola de reintentos manual (_reintentarOrdenConChequeo),
+      // para no pisar aquí tampoco un avance más reciente con una copia vieja.
+      if(_supaUsandoTokenReal()&&!soloConservar) setTimeout(function(){ _reintentarOrdenConChequeo(l); }, 500);
       return l;
     }));
     // Releer localStorage justo antes de guardar: este sync pudo tardar varios
@@ -16700,8 +16709,11 @@ function syncSupabase(){
     if(aparecioDuranteSync.length){
       console.log('Conservando '+aparecioDuranteSync.length+' orden(es) creada(s) en otra sesión durante este sync');
       ORDENES=ORDENES.concat(aparecioDuranteSync);
+      // 2026-12-23: misma comparación contra el servidor antes de resubir (ver
+      // nota arriba) -- aunque este caso normalmente son órdenes recién creadas
+      // (sí deberían subir), no cuesta nada confirmarlo primero también aquí.
       if(_supaUsandoTokenReal()) setTimeout(function(){
-        aparecioDuranteSync.forEach(function(o){ saveOrdenSupa(o,true); });
+        aparecioDuranteSync.forEach(_reintentarOrdenConChequeo);
       }, 500);
     }
     saveDB('ordenes',ORDENES);
