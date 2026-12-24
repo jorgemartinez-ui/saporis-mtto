@@ -18779,7 +18779,7 @@ function _crearActividadPlanPreventivo(act,freqSem,fechaDeton){
     var pm3Id=_genPM03IdUnico(usados);
     nuevasPM03.push({
       id:pm3Id,linea:act.linea,area:act.areaId,componente:act.nombre,actividad:act.nombre,
-      semana:getWeekNumber(fechaIter),año:fechaIter.getFullYear(),
+      semana:getWeekNumber(fechaIter),año:getISOWeekYear(fechaIter),
       tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
       pasoAPaso:'',generadoPor:'Plan Mtto',actividadPlanId:actId,
       ts:Date.now(),horaCreacion:new Date().toISOString()
@@ -19462,7 +19462,7 @@ function _bombaGenerarUnaPM03(planId,linea,areaId,componente,descripcion,fechaDu
   var usados=_usadosPM03Base();
   var pm3Id=_genPM03IdUnico(usados);
   var p={id:pm3Id,linea:linea,area:areaId,componente:componente,actividad:descripcion,
-    semana:getWeekNumber(fechaDue),año:fechaDue.getFullYear(),
+    semana:getWeekNumber(fechaDue),año:getISOWeekYear(fechaDue),
     tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
     generadoPor:'Plan Mtto — Bombas',actividadPlanId:planId,unidadId:unidadId||null,
     ts:Date.now(),horaCreacion:new Date().toISOString()};
@@ -41146,7 +41146,7 @@ function guardarNuevaActividad(areaId){
     var pm3Id=_genPM03IdUnico(usados);
     nuevasPM03.push({
       id:pm3Id,linea:linea,area:areaId,componente:comp,actividad:desc,
-      semana:getWeekNumber(fechaIter),año:fechaIter.getFullYear(),
+      semana:getWeekNumber(fechaIter),año:getISOWeekYear(fechaIter),
       tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
       pasoAPaso:protocolo||'',generadoPor:'Plan Mtto',actividadPlanId:id,
       ts:Date.now(),horaCreacion:new Date().toISOString()
@@ -41332,7 +41332,7 @@ function _separarPlanUnificadoCore(id,freq,fechaDeton,motivo){
     while(it.getFullYear()<=anioLimite){
       nuevas.push({
         id:_genPM03IdUnico(usados),linea:g.linea,area:g.area_id,componente:g.componente||'—',actividad:g.descripcion,
-        semana:getWeekNumber(it),año:it.getFullYear(),tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
+        semana:getWeekNumber(it),año:getISOWeekYear(it),tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
         pasoAPaso:g.protocolo||'',generadoPor:'Plan Mtto',actividadPlanId:g.id,ts:Date.now(),horaCreacion:new Date().toISOString()
       });
       it=new Date(it.getTime()); it.setDate(it.getDate()+fs*7);
@@ -41572,7 +41572,7 @@ function _guardarEditActividadFinal(id,desc,comp,freq,motivo,protocolo,fechaDeto
       var pm3Id=_genPM03IdUnico(usados);
       nuevasPM03.push({
         id:pm3Id,linea:p.linea,area:p.area_id,componente:p.componente||'—',actividad:p.descripcion,
-        semana:getWeekNumber(fechaIter),año:fechaIter.getFullYear(),
+        semana:getWeekNumber(fechaIter),año:getISOWeekYear(fechaIter),
         tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
         pasoAPaso:p.protocolo||'',generadoPor:'Plan Mtto',actividadPlanId:p.id,
         ts:Date.now(),horaCreacion:new Date().toISOString()
@@ -41881,7 +41881,7 @@ function _crearActividadPlanConSerie(areaId,linea,componente,descripcion,tipo,fr
     var pm3Id=_genPM03IdUnico(usados);
     nuevasPM03.push({
       id:pm3Id,linea:linea,area:areaId,componente:componente||null,actividad:descripcion,
-      semana:getWeekNumber(fechaIter),año:fechaIter.getFullYear(),
+      semana:getWeekNumber(fechaIter),año:getISOWeekYear(fechaIter),
       tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
       pasoAPaso:protocolo||'',generadoPor:'Plan Mtto',actividadPlanId:id,
       ts:Date.now(),horaCreacion:new Date().toISOString()
@@ -43405,7 +43405,7 @@ function _resincronizarSeriePM03(actividadPlanId,semanaDeton,anioDeton,nuevaFrec
     var pm3Id=_genPM03IdUnico(usados);
     nuevasPM03.push({
       id:pm3Id,linea:p.linea,area:p.area_id,componente:p.componente||'—',actividad:p.descripcion,
-      semana:getWeekNumber(fechaIter),año:fechaIter.getFullYear(),
+      semana:getWeekNumber(fechaIter),año:getISOWeekYear(fechaIter),
       tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
       pasoAPaso:p.protocolo||'',generadoPor:'Plan Mtto',actividadPlanId:p.id,
       ts:Date.now(),horaCreacion:new Date().toISOString()
