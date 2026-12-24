@@ -24118,6 +24118,16 @@ function getProtocoloPM03(linea,equipo,actividad){
     // propio protocolo), 2) línea+equipo (protocolo genérico de ese equipo), 3) línea sola
     // (compatibilidad con protocolos antiguos que sólo tenían línea).
     if(nEquipo&&nAct){
+      // Pasada exacta primero: si hay un protocolo cuyo equipo+actividad coinciden
+      // letra por letra, siempre gana -- sin importar el orden de la lista. Evita que
+      // un protocolo nuevo cuyo nombre simplemente "contenga" al de otro (ej. "Mini
+      // Split 1 oficinas nave 2" contiene "Oficinas Nave 2", y "Limpieza e Inspección
+      // C/6 meses" contiene "Inspección C/6 meses") le robe el match a una PM03 que en
+      // realidad es del protocolo genérico exacto (bug real: PM03-261130-813554, dic 2026).
+      for(var i0=0;i0<candidatos.length;i0++){
+        var s0=candidatos[i0], se0=_protoNorm(s0.equipo), sa0=_protoNorm(s0.equipo_secundario);
+        if(se0&&sa0&&se0===nEquipo&&sa0===nAct) return _protoToResult(s0);
+      }
       for(var i=0;i<candidatos.length;i++){
         var s=candidatos[i], se=_protoNorm(s.equipo), sa=_protoNorm(s.equipo_secundario);
         if(se&&sa&&(se===nEquipo||nEquipo.indexOf(se)>=0||se.indexOf(nEquipo)>=0)&&(sa===nAct||nAct.indexOf(sa)>=0||sa.indexOf(nAct)>=0))
@@ -24125,6 +24135,11 @@ function getProtocoloPM03(linea,equipo,actividad){
       }
     }
     if(nEquipo){
+      // Misma idea: exacto primero, antes del "contiene".
+      for(var j0=0;j0<candidatos.length;j0++){
+        var s20=candidatos[j0], se20=_protoNorm(s20.equipo);
+        if(se20&&se20===nEquipo) return _protoToResult(s20);
+      }
       for(var j=0;j<candidatos.length;j++){
         var s2=candidatos[j], se2=_protoNorm(s2.equipo);
         if(se2&&(se2===nEquipo||nEquipo.indexOf(se2)>=0||se2.indexOf(nEquipo)>=0))
