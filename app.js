@@ -84,13 +84,15 @@ function dispararApagonGlobal(){
 // ================================================================
 function _registrarLoginLog(user){
   try{
+    // 2026-12-24: sinColaGenerica=true -- es solo un registro de auditoría, si
+    // falla no debe contarse en el aviso de "cambios pendientes de subir".
     supaFetch('log_sesiones','POST',{
       usuario_id:user.id,
       usuario_nombre:user.nombre,
       rol:user.rol,
       ts:Date.now(),
       user_agent:(navigator.userAgent||'').slice(0,300)
-    },'').catch(function(){});
+    },'',true).catch(function(){});
   }catch(e){}
 }
 
@@ -170,7 +172,26 @@ function _checkForzarLogout(){
     if(!ts) return;
     var sess=loadDB('session',null);
     var loginTs=(sess&&sess.loginTs)||0;
-    if(ts>loginTs) _mostrarApagonBanner(minutos);
+    if(ts>loginTs){
+      // 2026-12-24: antes, cada vez que esto se volvía a revisar (al abrir la
+      // app, al volver de segundo plano, etc.) se le daban los "minutos"
+      // completos de nuevo, sin importar cuánto tiempo real ya había pasado
+      // desde el aviso original (ts). Si alguien veía el aviso pero salía de
+      // la app (o se bloqueaba el teléfono) antes de que se cumplieran esos
+      // minutos en pantalla, el cierre automático nunca llegaba a correr -- y
+      // la siguiente vez que entraba, como su sesión seguía siendo la misma
+      // de antes del aviso, le volvía a aparecer con otro plazo completo,
+      // pudiendo repetirse así indefinidamente (caso real: Mauricio Rangel,
+      // reportado por Jorge, aviso del 2026-12-22 sin resolverse días
+      // después). Ahora se calculan los minutos YA transcurridos desde ts y
+      // se le resta al plazo -- si ya se cumplieron los minutos de verdad, se
+      // cierra la sesión de inmediato (minutosRestantes<=0, mismo camino que
+      // ya existía para el apagón inmediato) en vez de darle otro plazo
+      // completo nuevo.
+      var minutosTranscurridos=(Date.now()-ts)/60000;
+      var minutosRestantes=minutos-minutosTranscurridos;
+      _mostrarApagonBanner(minutosRestantes<=0?0:Math.ceil(minutosRestantes));
+    }
   }).catch(function(){});
 }
 
@@ -7281,7 +7302,7 @@ function _supaUsandoTokenReal(){
   return !!(supaSession&&supaSession.access_token&&supaSession.expires_at&&supaSession.expires_at>Date.now()+30000);
 }
 
-function supaFetch(t,m,b,p){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usandoToken=_supaUsandoTokenReal();var headers={'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':'application/json','Accept':'application/json'};if(m==='POST')headers['Prefer']='resolution=merge-duplicates,return=representation';else if(m==='PATCH'||m==='DELETE')headers['Prefer']='return=representation';var o={method:m||'GET',headers:headers};if(b)o.body=JSON.stringify(b);
+function supaFetch(t,m,b,p,sinColaGenerica){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usandoToken=_supaUsandoTokenReal();var headers={'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':'application/json','Accept':'application/json'};if(m==='POST')headers['Prefer']='resolution=merge-duplicates,return=representation';else if(m==='PATCH'||m==='DELETE')headers['Prefer']='return=representation';var o={method:m||'GET',headers:headers};if(b)o.body=JSON.stringify(b);
   var _esEscritura=(m==='POST'||m==='PATCH'||m==='DELETE');
   var _resultado=fetch(url,o).then(function(r){
   if(r.status===401&&usandoToken){
@@ -7316,7 +7337,17 @@ function supaFetch(t,m,b,p){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usan
   // sigue resolviendo null en la falla, igual que siempre.
   if(_esEscritura){
     return _resultado.then(function(resultado){
-      if(resultado===null) _retryGenericaEncolar(t,m,b,p);
+      // 2026-12-24: algunos guardados son solo de auditoría/registro (ej. la
+      // bitácora de inicios de sesión) -- si fallan, no representan trabajo
+      // real sin subir, así que no deben contarse en el aviso de "N cambios
+      // pendientes de subir" que ve el usuario. Antes cualquier escritura
+      // fallida se encolaba igual ahí, aunque fuera un registro de auditoría
+      // sin relación con una orden/PM03/checklist -- eso hacía ver ese aviso
+      // (pensado para avisar de trabajo real sin subir) cada vez que fallaba
+      // ese registro, aunque no se hubiera perdido nada (reportado por Jorge,
+      // caso Mauricio). sinColaGenerica=true dejar fallar en silencio sin
+      // encolarlo ahí -- solo se usa donde explícitamente no es trabajo real.
+      if(resultado===null && !sinColaGenerica) _retryGenericaEncolar(t,m,b,p);
       return resultado;
     });
   }
