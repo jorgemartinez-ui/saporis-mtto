@@ -16623,8 +16623,20 @@ function syncSupabase(){
     saveDB('users',USERS);
   }).catch(function(){});
   function _sincronizarOrdenes(){
-  supaFetchPaginado('ordenes','order=ts.desc&select=anio,aprobado_por,area,causa_raiz,cerrada_por,cerrada_ts,color_ot,componente,conciliado_con,conciliado_con_nombre,detalle,es_resuelta_temporal,estado,fecha_trabajo,foto_vista_ts,fuente_bitacora,fuente_label,historial_modificacion,historial_reasignacion,hora_entrega,hora_fin_trabajo,hora_inicio,hora_inicio_trabajo,hora_llamado,horas_cierre,id,levantado_id,levantado_por,lider_pm04,limpieza_avisado_a,limpieza_requerida,linea,motivo_rechazo,mttr,observaciones_cierre,pendiente_asignacion,pm03_definitiva,pre_cierre_por,pre_cierre_ts,prioridad,rechazado_por,refacciones_usadas,rol_levantador,semana,semana_resolucion,tecnico_asignado,tecnico_nombre,tecnicos_adicionales,tiempo_respuesta,tipo,tipo_anormalidad,trabajo_dias,ts,turno',1000).then(function(rows){
-    if(!rows){_syncPantallaFallo('ordenes',_sincronizarOrdenes);return;}
+  supaFetchPaginado('ordenes','order=ts.desc&select=anio,aprobado_por,area,causa_raiz,cerrada_por,cerrada_ts,color_ot,componente,conciliado_con,conciliado_con_nombre,detalle,es_resuelta_temporal,estado,fecha_trabajo,foto_vista_ts,fuente_bitacora,fuente_label,historial_modificacion,historial_reasignacion,hora_entrega,hora_fin_trabajo,hora_inicio,hora_inicio_trabajo,hora_llamado,horas_cierre,id,levantado_id,levantado_por,lider_pm04,limpieza_avisado_a,limpieza_requerida,linea,motivo_rechazo,mttr,observaciones_cierre,pendiente_asignacion,pm03_definitiva,pre_cierre_por,pre_cierre_ts,prioridad,rechazado_por,refacciones_usadas,rol_levantador,semana,semana_resolucion,tecnico_asignado,tecnico_nombre,tecnicos_adicionales,tiempo_respuesta,tipo,tipo_anormalidad,trabajo_dias,ts,turno,version',1000).then(function(rows){
+    // 2026-12-24: mismo hueco que ya se había cerrado para pm03_plan -- antes
+    // solo "rows null/undefined" contaba como falla. Una respuesta 200 con
+    // lista vacía (ej. porque en ese momento no hay sesión real confirmada,
+    // como justo después de un logout que borra la sesión compartida de
+    // Supabase, y la llave pública degradada queda bloqueada por RLS) se
+    // tomaba como "ya cargó bien y no hay nada" -- eso vaciaba syncedIds y
+    // dejaba que TODAS las órdenes locales (incluyendo copias viejas en
+    // caché) se trataran como "no sincronizadas", abriendo la puerta a que
+    // más adelante se resubiera una versión vieja encima del avance real del
+    // servidor (caso PM02-261118-6088). Si viene vacía Y no hay sesión real
+    // en ese momento, se trata igual que una falla de conexión. Una lista
+    // vacía CON sesión real confirmada se sigue aceptando tal cual.
+    if(!rows || (rows.length===0 && !_supaUsandoTokenReal())){_syncPantallaFallo('ordenes',_sincronizarOrdenes);return;}
     var localOrdenes = loadDB('ordenes',[]);
     var syncedIds = new Set(rows.map(function(r){return r.id;}));
     // Preservar órdenes locales que NO llegaron a Supabase (save pendiente).
@@ -16677,7 +16689,13 @@ function syncSupabase(){
         estadoFinal = local.estado;
         setTimeout(function(){ saveOrdenSupa(local,true); }, 1000);
       }
-      return {id:r.id,tipo:r.tipo,area:r.area,linea:r.linea,componente:r.componente,prioridad:r.prioridad,tipoAnormalidad:r.tipo_anormalidad,detalle:r.detalle,foto:local?local.foto:undefined,fotos:local?local.fotos:undefined,fotoVistaTs:r.foto_vista_ts||null,
+      return {id:r.id,
+      // 2026-12-24: versión del registro en el servidor -- se guarda sin tocar
+      // hasta el próximo guardado exitoso; saveOrdenSupa la usa para condicionar
+      // el PATCH (protección "de raíz" contra pisar con una copia vieja, caso
+      // PM02-261118-6088).
+      version:r.version||1,
+      tipo:r.tipo,area:r.area,linea:r.linea,componente:r.componente,prioridad:r.prioridad,tipoAnormalidad:r.tipo_anormalidad,detalle:r.detalle,foto:local?local.foto:undefined,fotos:local?local.fotos:undefined,fotoVistaTs:r.foto_vista_ts||null,
       // Mismo arreglo que en pm03_plan: si Supabase todavía no trae técnico (retraso de
       // sincronización), se conserva el que ya estaba guardado localmente.
       tecnicoAsignado:r.tecnico_asignado||(local?local.tecnicoAsignado:null),tecnicoNombre:r.tecnico_nombre||(local?local.tecnicoNombre:null),levantadoPor:r.levantado_por,levantadoId:r.levantado_id,estado:estadoFinal,colorOT:r.color_ot,semana:r.semana,año:r.anio,ts:r.ts,observacionesCierre:r.observaciones_cierre,horasCierre:r.horas_cierre||0,horaInicioTrabajo:r.hora_inicio_trabajo,horaFinTrabajo:r.hora_fin_trabajo,fechaTrabajo:r.fecha_trabajo||null,cerradaTs:r.cerrada_ts,cerradaPor:r.cerrada_por,refaccionesUsadas:r.refacciones_usadas,causaRaiz:r.causa_raiz,horaLlamado:r.hora_llamado,horaInicio:r.hora_inicio,horaEntrega:r.hora_entrega,tiempoRespuesta:r.tiempo_respuesta,mttr:r.mttr,turno:r.turno,liderPM04:r.lider_pm04,historialReasignacion:r.historial_reasignacion||[],historialModificacion:r.historial_modificacion||[],motivoRechazo:r.motivo_rechazo||null,rechazadoPor:r.rechazado_por||null,preCierreTs:r.pre_cierre_ts||null,preCierrePor:r.pre_cierre_por||null,aprobadoPor:r.aprobado_por||null,rolLevantador:r.rol_levantador||null,esResueltaTemporal:r.es_resuelta_temporal||false,pm03Definitiva:r.pm03_definitiva||null,fuenteBitacora:r.fuente_bitacora||false,fuenteLabel:r.fuente_label||null,limpiezaRequerida:r.limpieza_requerida!=null?r.limpieza_requerida:null,limpiezaAvisadoA:r.limpieza_avisado_a||null,tecnicosAdicionales:(function(){try{return r.tecnicos_adicionales?JSON.parse(r.tecnicos_adicionales):[];}catch(e){return [];}})(),trabajoDias:(function(){try{return r.trabajo_dias?JSON.parse(r.trabajo_dias):[];}catch(e){return [];}})(),pendienteAsignacion:r.pendiente_asignacion||false,conciliadoCon:r.conciliado_con||null,conciliadoConNombre:r.conciliado_con_nombre||null,semanaResolucion:r.semana_resolucion||null};
@@ -16783,7 +16801,7 @@ function syncSupabase(){
   }
   _sincronizarOrdenes();
   function _sincronizarPM03Plan(){
-  supaFetchPaginado('pm03_plan','order=semana.asc&select=actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,unidad_id',1000).then(function(rows){
+  supaFetchPaginado('pm03_plan','order=semana.asc&select=actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,unidad_id,version',1000).then(function(rows){
     // 2026-12-23: antes solo "rows null/undefined" contaba como falla -- una
     // respuesta 200 con lista vacía (ej. un hipo de permisos/RLS que no tira
     // error pero tampoco deja ver nada) se tomaba como "ya cargó bien y no hay
@@ -16835,7 +16853,16 @@ function syncSupabase(){
         setTimeout(function(){ savePM03Supa(local,true); },2000);
       } else if(local&&local.estado==='cerrada'&&r.estado==='abierta'){
         estadoFinal='cerrada';
-        supaUpsert('pm03_plan',{id:r.id,estado:'cerrada',horas_cierre:local.horasCierre||0,observaciones_cierre:local.observacionesCierre||null,cerrada_ts:local.cerradaTs||null,cerrada_por:local.cerradaPor||null,tecnico_id:local.tecnicoId||null,tecnico_nombre:local.tecnicoNombre||null}).catch(function(){});
+        // 2026-12-24: antes se empujaba un subconjunto de campos con supaUpsert
+        // directo, sin ninguna protección de versión. Aquí el dispositivo va
+        // más avanzado que el servidor (retraso de sincronización), pero si
+        // esta copia local TAMBIÉN estuviera desactualizada frente a un
+        // cambio más reciente hecho desde otro dispositivo, ese supaUpsert
+        // directo lo hubiera pisado igual (mismo riesgo de fondo que el caso
+        // PM02-261118-6088). Ahora usa savePM03Supa -- ya protegido por
+        // versión -- con el objeto local completo, en vez de un caso especial
+        // sin blindar.
+        savePM03Supa(local,true);
       }
       // Also: if Supabase has cerrada_ts but estado=abierta, fix it
       if(r.cerrada_ts&&r.estado==='abierta'){
@@ -16847,7 +16874,12 @@ function syncSupabase(){
       try{ if(r.actividades_estado) actEst=typeof r.actividades_estado==='string'?JSON.parse(r.actividades_estado):r.actividades_estado; }catch(e){}
       // Preservar actividadesEstado local si Supabase no lo tiene
       if(!actEst && local && local.actividadesEstado) actEst = local.actividadesEstado;
-      return {id:r.id,linea:r.linea,componente:r.componente,actividad:r.actividad,area:r.area,
+      return {id:r.id,
+        // 2026-12-24: versión del registro en el servidor -- igual que en
+        // ordenes, savePM03Supa la usa para condicionar el guardado y no pisar
+        // con una copia vieja (protección "de raíz").
+        version:r.version||1,
+        linea:r.linea,componente:r.componente,actividad:r.actividad,area:r.area,
         semana:r.semana,año:r.anio,
         // Igual que horaInicio/refaccionesUsadas/etc.: si Supabase todavía no trae técnico
         // (retraso de sincronización), se conserva el que ya estaba guardado localmente,
@@ -17202,13 +17234,26 @@ function saveOrdenSupa(o,silencioso){
     limpieza_avisado_a:o.limpiezaAvisadoA||null,
     limpieza_firma_img:o.limpiezaFirmaImg||null
   };
-  return fetch(SUPA_URL+'/rest/v1/ordenes', {
-    method: 'POST',
+  // 2026-12-24: protección "de raíz" contra sobrescribir con una copia vieja
+  // (caso PM02-261118-6088). Si ya conocemos la versión de este registro en el
+  // servidor (o.version, guardada la última vez que se leyó/guardó bien), el
+  // guardado se condiciona a que esa versión siga siendo la actual -- la
+  // columna version sube sola (trigger en Supabase) en cada UPDATE real. Si
+  // alguien más ya avanzó este registro mientras tanto, Supabase regresa 0
+  // filas (PATCH que no encontró coincidencia) en vez de dejarlo pisar -- esto
+  // protege incluso ante huecos que todavía no se han encontrado, no solo los
+  // ya conocidos. Un registro que nunca se ha confirmado contra el servidor
+  // (o.version vacío, ej. una anormalidad recién levantada en este
+  // dispositivo) se sigue guardando como alta normal (sin condición).
+  var esActualizacion = !!o.version;
+  var urlOrden = SUPA_URL+'/rest/v1/ordenes'+(esActualizacion?('?id=eq.'+encodeURIComponent(o.id)+'&version=eq.'+o.version):'');
+  return fetch(urlOrden, {
+    method: esActualizacion?'PATCH':'POST',
     headers: {
       'apikey': SUPA_KEY,
       'Authorization': supaAuthHeader(),
       'Content-Type': 'application/json',
-      'Prefer': 'resolution=merge-duplicates,return=representation'
+      'Prefer': esActualizacion?'return=representation':'resolution=merge-duplicates,return=representation'
     },
     body: JSON.stringify(payload)
   }).then(function(r){
@@ -17223,7 +17268,25 @@ function saveOrdenSupa(o,silencioso){
       });
     }
     return r.json().then(function(data){
+      if(esActualizacion&&(!data||!data.length)){
+        // La versión local ya no coincide con la del servidor -- alguien más
+        // guardó este mismo registro primero. Este guardado puntual NO se
+        // aplicó (a propósito); se refresca todo desde Supabase para que este
+        // dispositivo se quede con la información real, y se avisa si alguien
+        // está viendo la pantalla en este momento para que no repita el cambio
+        // sobre datos viejos.
+        console.warn('saveOrdenSupa CONFLICTO ['+o.id+']: la versión local ya no coincide con el servidor, no se aplicó este guardado');
+        syncSupabase();
+        if(!silencioso) showAlert('⚠️ "'+o.id+'" fue actualizada por otro dispositivo mientras la tenías abierta. Se actualizó con la información más reciente — revisa antes de repetir tu cambio.','error');
+        return;
+      }
       console.log('saveOrdenSupa OK: '+o.id+' estado:'+o.estado);
+      if(data&&data[0]&&data[0].version!=null){
+        o.version=data[0].version;
+        var _arrV=loadDB('ordenes',[]);
+        var _idxV=_arrV.findIndex(function(x){return x.id===o.id;});
+        if(_idxV>=0){ _arrV[_idxV].version=data[0].version; saveDB('ordenes',_arrV); }
+      }
       return data;
     });
   }).catch(function(e){
@@ -17264,22 +17327,41 @@ function saveOrdenSupa(o,silencioso){
 var _ESTADO_ORDEN_RANGO={abierta:0,en_espera:0,conciliar:0,pre_cierre:1,cerrada:2};
 function _reintentarOrdenConChequeo(o){
   supaFetch('ordenes','GET',null,'id=eq.'+o.id+'&select=estado,tecnico_asignado').then(function(rows){
-    var srv=rows&&rows[0];
-    if(srv){
-      var rangoSrv=_ESTADO_ORDEN_RANGO[srv.estado]!=null?_ESTADO_ORDEN_RANGO[srv.estado]:0;
-      var rangoLocal=_ESTADO_ORDEN_RANGO[o.estado]!=null?_ESTADO_ORDEN_RANGO[o.estado]:0;
-      if(rangoSrv>rangoLocal || (srv.tecnico_asignado&&!o.tecnicoAsignado)){
-        console.log('Reintento de '+o.id+' cancelado: el servidor ya está más avanzado');
-        return;
-      }
+    // 2026-12-24: antes, si esta consulta regresaba vacía (por el motivo que
+    // fuera: RLS bloqueando la llave pública degradada por no tener sesión
+    // real en ese momento, un hipo de red, etc.) se trataba como "no hay nada
+    // que comparar" y se resubía la copia local de todos modos -- justo lo
+    // contrario de la filosofía de "nunca se sube a ciegas" que ya se usa
+    // arriba para el caso de ordenes_borradas. Este reintento corre cada 5
+    // minutos sin importar si hay sesión real (reintentarOrdenesSync), así
+    // que una consulta vacía aquí NUNCA debe tomarse como luz verde: si no se
+    // pudo confirmar el estado real del servidor, no se resube en este
+    // ciclo -- se vuelve a intentar en el siguiente (caso PM02-261118-6088).
+    if(!rows||!rows.length){
+      console.log('Reintento de '+o.id+' pospuesto: no se pudo confirmar el estado actual del servidor');
+      return;
+    }
+    var srv=rows[0];
+    var rangoSrv=_ESTADO_ORDEN_RANGO[srv.estado]!=null?_ESTADO_ORDEN_RANGO[srv.estado]:0;
+    var rangoLocal=_ESTADO_ORDEN_RANGO[o.estado]!=null?_ESTADO_ORDEN_RANGO[o.estado]:0;
+    if(rangoSrv>rangoLocal || (srv.tecnico_asignado&&!o.tecnicoAsignado)){
+      console.log('Reintento de '+o.id+' cancelado: el servidor ya está más avanzado');
+      return;
     }
     saveOrdenSupa(o,true);
   });
 }
 function _reintentarPM03ConChequeo(p){
   supaFetch('pm03_plan','GET',null,'id=eq.'+p.id+'&select=estado,tecnico_id').then(function(rows){
-    var srv=rows&&rows[0];
-    if(srv&&((srv.estado==='cerrada'&&p.estado!=='cerrada')||(srv.tecnico_id&&!p.tecnicoId))){
+    // 2026-12-24: mismo principio que en _reintentarOrdenConChequeo -- una
+    // respuesta vacía no es "ya se confirmó que no hay nada que proteger", es
+    // "no se pudo confirmar". No resubir a ciegas en ese caso.
+    if(!rows||!rows.length){
+      console.log('Reintento de '+p.id+' pospuesto: no se pudo confirmar el estado actual del servidor');
+      return;
+    }
+    var srv=rows[0];
+    if((srv.estado==='cerrada'&&p.estado!=='cerrada')||(srv.tecnico_id&&!p.tecnicoId)){
       console.log('Reintento de '+p.id+' cancelado: el servidor ya está más avanzado');
       return;
     }
@@ -17320,7 +17402,8 @@ function reintentarOrdenesSync(){
 }
 setTimeout(reintentarOrdenesSync, 5000);
 setInterval(reintentarOrdenesSync, 5*60*1000);
-function savePM03Supa(p,silencioso){supaUpsert('pm03_plan',{id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,ts:p.ts||Date.now(),unidad_id:p.unidadId||undefined,liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,usa_grasa:typeof p.usaGrasa==='boolean'?p.usaGrasa:null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
+function savePM03Supa(p,silencioso){
+  var payload={id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,ts:p.ts||Date.now(),unidad_id:p.unidadId||undefined,liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,usa_grasa:typeof p.usaGrasa==='boolean'?p.usaGrasa:null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
   semanas_vencidas:p.semanasVencidas&&p.semanasVencidas.length?JSON.stringify(p.semanasVencidas):undefined,
   motivo_recorrido:p.motivoRecorrido||undefined,
   protocolo_snapshot:p.protocoloSnapshot?JSON.stringify(p.protocoloSnapshot):undefined,
@@ -17338,15 +17421,63 @@ function savePM03Supa(p,silencioso){supaUpsert('pm03_plan',{id:p.id,linea:p.line
   // real de esta PM03 puntual (_pm3ImgsFetched[p.id]===true) -- si no, se omite
   // por completo y Supabase conserva lo que ya tenía, sin importar qué otra cosa
   // se esté guardando de esta PM03.
-  fotos:_pm3ImgsFetched[p.id]?(p.fotos&&p.fotos.length?JSON.stringify(p.fotos):null):undefined,firma_img_operador:_pm3ImgsFetched[p.id]?(p.firmaImgOperador||null):undefined,firma_nombre_operador:p.firmaNombreOperador||null,firma_ts_operador:p.firmaTsOperador||null,firma_img_lider:_pm3ImgsFetched[p.id]?(p.firmaImgLider||null):undefined,firma_nombre_lider:p.firmaNombreLider||null,firma_ts_lider:p.firmaTsLider||null,firma_img_calidad:_pm3ImgsFetched[p.id]?(p.firmaImgCalidad||null):undefined,firma_nombre_calidad:p.firmaNombreCalidad||null,firma_ts_calidad:p.firmaTsCalidad||null,firma_img_admin:_pm3ImgsFetched[p.id]?(p.firmaImgAdmin||null):undefined,firma_nombre_admin:p.firmaNombreAdmin||null,firma_ts_admin:p.firmaTsAdmin||null}).then(function(data){
-  if(data===null){
-    // supaUpsert nunca rechaza; en falla resuelve null — así detectamos el error real.
+  fotos:_pm3ImgsFetched[p.id]?(p.fotos&&p.fotos.length?JSON.stringify(p.fotos):null):undefined,firma_img_operador:_pm3ImgsFetched[p.id]?(p.firmaImgOperador||null):undefined,firma_nombre_operador:p.firmaNombreOperador||null,firma_ts_operador:p.firmaTsOperador||null,firma_img_lider:_pm3ImgsFetched[p.id]?(p.firmaImgLider||null):undefined,firma_nombre_lider:p.firmaNombreLider||null,firma_ts_lider:p.firmaTsLider||null,firma_img_calidad:_pm3ImgsFetched[p.id]?(p.firmaImgCalidad||null):undefined,firma_nombre_calidad:p.firmaNombreCalidad||null,firma_ts_calidad:p.firmaTsCalidad||null,firma_img_admin:_pm3ImgsFetched[p.id]?(p.firmaImgAdmin||null):undefined,firma_nombre_admin:p.firmaNombreAdmin||null,firma_ts_admin:p.firmaTsAdmin||null};
+  // 2026-12-24: protección "de raíz" -- mismo mecanismo que saveOrdenSupa (ver
+  // su comentario). Si ya conocemos la versión de esta PM03 en el servidor
+  // (p.version), el guardado se condiciona a que siga siendo la actual.
+  var esActualizacion=!!p.version;
+  var urlPM03=SUPA_URL+'/rest/v1/pm03_plan'+(esActualizacion?('?id=eq.'+encodeURIComponent(p.id)+'&version=eq.'+p.version):'');
+  var metodoPM03=esActualizacion?'PATCH':'POST';
+  var preferPM03=esActualizacion?'return=representation':'resolution=merge-duplicates,return=representation';
+  // Mismo reintento con llave pública ante 401 que ya hacía supaUpsert (al que
+  // este guardado llamaba antes) -- se conserva ese comportamiento tal cual.
+  var usandoTokenPM03=_supaUsandoTokenReal();
+  function _intentarGuardarPM03(auth){
+    return fetch(urlPM03,{method:metodoPM03,headers:{'apikey':SUPA_KEY,'Authorization':auth,'Content-Type':'application/json','Prefer':preferPM03},body:JSON.stringify(payload)});
+  }
+  return _intentarGuardarPM03(supaAuthHeader()).then(function(r){
+    if(r.status===401&&usandoTokenPM03){
+      console.warn('savePM03Supa ['+p.id+']: token real dio 401, reintentando con llave pública');
+      return _intentarGuardarPM03('Bearer '+SUPA_KEY);
+    }
+    return r;
+  }).then(function(r){
+    if(!r.ok){
+      return r.text().then(function(txt){
+        console.error('savePM03Supa FAIL ['+p.id+']: '+txt);
+        if(!silencioso) showErrorConexion('savePM03Supa ['+p.id+']');
+        var q=loadDB('supa_retry_queue',[]);
+        q.push({table:'pm03_plan',id:p.id,ts:Date.now()});
+        saveDB('supa_retry_queue',q);
+      });
+    }
+    return r.json().then(function(data){
+      if(esActualizacion&&(!data||!data.length)){
+        // La versión local ya no coincide con la del servidor -- alguien más
+        // guardó esta misma PM03 primero. No se aplicó este guardado; se
+        // refresca desde Supabase y se avisa si alguien está viendo la
+        // pantalla (mismo criterio que saveOrdenSupa, caso PM02-261118-6088).
+        console.warn('savePM03Supa CONFLICTO ['+p.id+']: la versión local ya no coincide con el servidor, no se aplicó este guardado');
+        syncSupabase();
+        if(!silencioso) showAlert('⚠️ "'+p.id+'" fue actualizada por otro dispositivo mientras la tenías abierta. Se actualizó con la información más reciente — revisa antes de repetir tu cambio.','error');
+        return;
+      }
+      if(data&&data[0]&&data[0].version!=null){
+        p.version=data[0].version;
+        var _arrV=loadDB('pm03_plan',[]);
+        var _idxV=_arrV.findIndex(function(x){return x.id===p.id;});
+        if(_idxV>=0){ _arrV[_idxV].version=data[0].version; saveDB('pm03_plan',_arrV); }
+      }
+      return data;
+    });
+  }).catch(function(e){
+    console.error('savePM03Supa CATCH:',e.message);
     if(!silencioso) showErrorConexion('savePM03Supa ['+p.id+']');
     var q=loadDB('supa_retry_queue',[]);
     q.push({table:'pm03_plan',id:p.id,ts:Date.now()});
     saveDB('supa_retry_queue',q);
-  }
-});}
+  });
+}
 
 // Checklists (incluye inspección de turno con puntos verde/rojo/no_aplica) —
 // si falla la sincronización, avisar y encolar para reintento (antes era silencioso).
