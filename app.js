@@ -200,6 +200,28 @@ function _mostrarApagonBanner(minutosIniciales){
   if(document.getElementById('aviso-apagon')) return;
   minutosIniciales=(typeof minutosIniciales==='number')?minutosIniciales:10;
 
+  // 2026-12-26: se guarda con qué sesión (loginTs) estaba el dispositivo en
+  // el momento de disparar este aviso. Antes, el cierre programado (ya sea
+  // el setTimeout de abajo o el "cerrar" del aviso de 10 min) se ejecutaba
+  // sin importar qué pasara mientras tanto -- si el usuario, confundido,
+  // volvía a entrar con una sesión NUEVA y válida antes de que corriera ese
+  // cierre, lo sacaba de todos modos, dando la impresión de que el login
+  // nuevo "no se quedaba". Esto se volvió un problema real días después de
+  // un apagón ya viejo (ver forzar_logout_ts): cualquier dispositivo con una
+  // sesión vieja seguía disparando el aviso "inmediato" (porque ya se
+  // habían cumplido de sobra los minutos) y el cierre de 2.5s de abajo se
+  // llevaba entre las patas cualquier login nuevo que el técnico lograra
+  // hacer en ese ratito. Ahora, justo antes de cerrar sesión de verdad, se
+  // compara si la sesión actual sigue siendo la misma que disparó este
+  // aviso -- si ya cambió (el usuario entró de nuevo), no se toca esa
+  // sesión nueva.
+  var _sessAlDisparar=loadDB('session',null);
+  var _loginTsAlDisparar=_sessAlDisparar&&_sessAlDisparar.loginTs;
+  function _mismaSesionQueDisparo(){
+    var sessAhora=loadDB('session',null);
+    return !!(sessAhora&&sessAhora.loginTs===_loginTsAlDisparar);
+  }
+
   // Apagón inmediato (minutos=0): sin barra de cuenta regresiva -- solo un
   // aviso breve y se cierra la sesión a los pocos segundos, para el caso en
   // que super ya confirmó (vía "quién está conectado ahora") que nadie sigue
@@ -209,7 +231,7 @@ function _mostrarApagonBanner(minutosIniciales){
     showAlert('🔴 Reseteo general inmediato — tu sesión se cierra ahora.','error');
     setTimeout(function(){
       window._apagonEnCurso=false;
-      doLogout();
+      if(_mismaSesionQueDisparo()) doLogout();
     },2500);
     return;
   }
@@ -236,7 +258,7 @@ function _mostrarApagonBanner(minutosIniciales){
     clearTimeout(blinkOn);clearTimeout(blinkOff);
     if(bar.parentNode) bar.parentNode.removeChild(bar);
     window._apagonEnCurso=false;
-    doLogout();
+    if(_mismaSesionQueDisparo()) doLogout();
   };
   btn.onclick=cerrar;
 
@@ -3137,7 +3159,7 @@ function showDetallePM03(id){
 // al terminar, para que quien la invoque decida si hace falta refrescar la vista.
 function _pm3FetchFirmasPM03(id,cb){
   if(!PM03_PLAN.find(function(x){return x.id===id;})){if(cb)cb(false);return;}
-  supaFetch('pm03_plan','GET',null,'id=eq.'+id+'&select=id,fotos,firma_img_operador,firma_img_lider,firma_img_calidad,firma_img_admin').then(function(rows){
+  supaFetch('pm03_plan','GET',null,'id=eq.'+id+'&select=id,fotos,fotos_actividades,firma_img_operador,firma_img_lider,firma_img_calidad,firma_img_admin').then(function(rows){
     var huboCambio=false;
     // OJO: volver a buscar el objeto AQUÍ, ya que llegó la respuesta — NO reusar
     // una referencia capturada antes del fetch. Mientras esta consulta puntual
@@ -3157,6 +3179,17 @@ function _pm3FetchFirmasPM03(id,cb){
         if(fotosNuevas && fotosNuevas.length){
           if(JSON.stringify(p.fotos||[])!==JSON.stringify(fotosNuevas)){ p.fotos=fotosNuevas; huboCambio=true; }
         } else if(p.fotos===undefined){ p.fotos=[]; }
+        // fotos_actividades es un mapa {actId:url}, no un arreglo -- se combina clave
+        // por clave en vez de reemplazar todo el objeto, para no perder una foto que
+        // este dispositivo haya guardado local (sin conexión) y el servidor aún no tenga.
+        var fotosActNuevas=null;
+        try{ fotosActNuevas = r.fotos_actividades?JSON.parse(r.fotos_actividades):null; }catch(e){ fotosActNuevas=null; }
+        if(fotosActNuevas){
+          if(!p.fotosActividades) p.fotosActividades={};
+          Object.keys(fotosActNuevas).forEach(function(k){
+            if(p.fotosActividades[k]!==fotosActNuevas[k]){ p.fotosActividades[k]=fotosActNuevas[k]; huboCambio=true; }
+          });
+        } else if(p.fotosActividades===undefined){ p.fotosActividades={}; }
         [['firmaImgOperador','firma_img_operador'],['firmaImgLider','firma_img_lider'],['firmaImgCalidad','firma_img_calidad'],['firmaImgAdmin','firma_img_admin']].forEach(function(par){
           var campo=par[0],col=par[1];
           if(r[col]){
@@ -3333,7 +3366,31 @@ function _renderDetallePM03(id,p){
         +medHTML+fotoHTML
         +'</div>';
     }).join('');
-    return '<div class="card"><div class="card-title">📋 Actividades del Protocolo</div>'+filas+'</div>';
+    // Puntos "huérfanos": el técnico contestó más puntos de los que tiene el
+    // protocolo ACTUAL (ids que ya no existen en proto.actividades) — típico
+    // cuando el protocolo se edita después de que el celular ya traía una
+    // versión vieja guardada offline. Antes esas respuestas quedaban guardadas
+    // pero invisibles en esta pantalla; ahora se muestran aparte para no perder
+    // lo que el técnico ya reportó.
+    var estadoFinalRef=p.actividadesEstadoFinal||p.actividadesEstado||{};
+    var idsVigentes={};
+    proto.actividades.forEach(function(a){idsVigentes[a.id]=true;});
+    var huerfanos=Object.keys(estadoFinalRef).filter(function(k){return !idsVigentes[k];});
+    var filasHuerfanas=huerfanos.map(function(k){
+      var eIni=estadoBC((p.actividadesEstadoInicial||{})[k],true);
+      var eFin=estadoBC(estadoFinalRef[k]);
+      var com=comentarios[k];
+      return '<div style="border:1px solid #fde68a;border-radius:8px;padding:8px;margin-bottom:6px;background:#fffbeb">'
+        +'<div style="font-size:11px;color:#374151;margin-bottom:5px"><strong>Punto '+k+'</strong> <span style="color:#92400e;font-size:10px">(ya no está en el protocolo actual)</span></div>'
+        +'<div style="display:flex;gap:14px;margin-bottom:4px;font-size:10px">'
+        +'<span>Estado inicial: <b style="color:'+eIni.color+'">'+eIni.label+'</b></span>'
+        +'<span>Estado final: <b style="color:'+eFin.color+'">'+eFin.label+'</b></span>'
+        +'</div>'
+        +(com?'<div style="font-size:11px;color:#374151;background:#f9fafb;border-radius:6px;padding:6px;white-space:pre-wrap">'+com+'</div>':'')
+        +'</div>';
+    }).join('');
+    return '<div class="card"><div class="card-title">📋 Actividades del Protocolo</div>'+filas+'</div>'
+      +(filasHuerfanas?'<div class="card" style="margin-top:8px"><div class="card-title">🗂️ Puntos de una versión anterior del protocolo</div>'+filasHuerfanas+'</div>':'');
   })():''}
   ${!necesitaAsignacion&&canClose?`<button class="btn btn-success" onclick="abrirCierrePM03('${id}')">✅ Marcar ejecutada</button>`:''}
   ${!necesitaAsignacion&&canClose&&esAdmin?`<button class="btn btn-outline" style="border-color:#f59e0b;color:#92400e;margin-top:8px" onclick="abrirReprogramarPM03('${id}')">📅 Reprogramar</button>`:''}
@@ -17452,7 +17509,7 @@ function savePM03Supa(p,silencioso){
   // real de esta PM03 puntual (_pm3ImgsFetched[p.id]===true) -- si no, se omite
   // por completo y Supabase conserva lo que ya tenía, sin importar qué otra cosa
   // se esté guardando de esta PM03.
-  fotos:_pm3ImgsFetched[p.id]?(p.fotos&&p.fotos.length?JSON.stringify(p.fotos):null):undefined,firma_img_operador:_pm3ImgsFetched[p.id]?(p.firmaImgOperador||null):undefined,firma_nombre_operador:p.firmaNombreOperador||null,firma_ts_operador:p.firmaTsOperador||null,firma_img_lider:_pm3ImgsFetched[p.id]?(p.firmaImgLider||null):undefined,firma_nombre_lider:p.firmaNombreLider||null,firma_ts_lider:p.firmaTsLider||null,firma_img_calidad:_pm3ImgsFetched[p.id]?(p.firmaImgCalidad||null):undefined,firma_nombre_calidad:p.firmaNombreCalidad||null,firma_ts_calidad:p.firmaTsCalidad||null,firma_img_admin:_pm3ImgsFetched[p.id]?(p.firmaImgAdmin||null):undefined,firma_nombre_admin:p.firmaNombreAdmin||null,firma_ts_admin:p.firmaTsAdmin||null};
+  fotos:_pm3ImgsFetched[p.id]?(p.fotos&&p.fotos.length?JSON.stringify(p.fotos):null):undefined,fotos_actividades:_pm3ImgsFetched[p.id]?(p.fotosActividades&&Object.keys(p.fotosActividades).length?JSON.stringify(p.fotosActividades):null):undefined,firma_img_operador:_pm3ImgsFetched[p.id]?(p.firmaImgOperador||null):undefined,firma_nombre_operador:p.firmaNombreOperador||null,firma_ts_operador:p.firmaTsOperador||null,firma_img_lider:_pm3ImgsFetched[p.id]?(p.firmaImgLider||null):undefined,firma_nombre_lider:p.firmaNombreLider||null,firma_ts_lider:p.firmaTsLider||null,firma_img_calidad:_pm3ImgsFetched[p.id]?(p.firmaImgCalidad||null):undefined,firma_nombre_calidad:p.firmaNombreCalidad||null,firma_ts_calidad:p.firmaTsCalidad||null,firma_img_admin:_pm3ImgsFetched[p.id]?(p.firmaImgAdmin||null):undefined,firma_nombre_admin:p.firmaNombreAdmin||null,firma_ts_admin:p.firmaTsAdmin||null};
   // 2026-12-24: protección "de raíz" -- mismo mecanismo que saveOrdenSupa (ver
   // su comentario). Si ya conocemos la versión de esta PM03 en el servidor
   // (p.version), el guardado se condiciona a que siga siendo la actual.
@@ -25221,24 +25278,61 @@ function pm3ToggleGrasa(val){
   pm3SaveCache(window._pm3CierreActualId);
 }
 
+// Fotos por actividad de PM03: se suben directo al bucket de Supabase Storage
+// (pm03-fotos-actividades) y solo se guarda la URL en fotosActividades[actId] --
+// antes se guardaba la imagen completa en base64 dentro de la propia fila de
+// pm03_plan, y nunca llegaba a Supabase (ver fotos_actividades, columna nueva).
+// Eso inflaba la base de datos (cuenta contra el límite chico de 8 GB del plan,
+// no contra los 100 GB de Storage) y la foto solo existía en el celular que la
+// tomó -- invisible desde cualquier otro dispositivo (pedido por Jorge 2026-12-25).
+// Antes de subir, se asegura traer primero el mapa real de fotos_actividades que ya
+// existe en el servidor (igual que fotos/firma_img_*, ver _pm3FetchFirmasPM03) para
+// no pisar con un guardado parcial las fotos de otras actividades de esta misma PM03
+// que este dispositivo nunca haya descargado.
 function pm3CapturarFoto(pmId, actId, fuente){
   var input=document.createElement('input');
   input.type='file';input.accept='image/*';
   if(fuente==='camara') input.capture='environment';
   input.onchange=function(e){
     var file=e.target.files[0];if(!file)return;
-    var reader=new FileReader();
-    reader.onload=function(ev){
+    function _procesar(){
       var p=PM03_PLAN.find(function(x){return x.id===pmId;});
       if(!p)return;
-      if(!p.fotosActividades)p.fotosActividades={};
-      p.fotosActividades[actId]=ev.target.result;
-      saveDB('pm03_plan',PM03_PLAN);
-      showAlert('📷 Foto guardada para actividad '+actId);
-      var m=document.getElementById('modal-cierre-pm03');if(m)m.remove();
-      abrirCierrePM03(pmId);
-    };
-    reader.readAsDataURL(file);
+      showAlert('📷 Subiendo foto...');
+      var ext=(file.name&&file.name.lastIndexOf('.')>=0)?file.name.slice(file.name.lastIndexOf('.')+1):'jpg';
+      var ruta=pmId+'/'+actId+'_'+Date.now()+'.'+ext;
+      fetch(SUPA_URL+'/storage/v1/object/pm03-fotos-actividades/'+ruta,{
+        method:'POST',
+        headers:{'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':file.type||'image/jpeg'},
+        body:file
+      }).then(function(r){
+        if(!r.ok) throw new Error('upload');
+        var url=SUPA_URL+'/storage/v1/object/public/pm03-fotos-actividades/'+ruta;
+        if(!p.fotosActividades)p.fotosActividades={};
+        p.fotosActividades[actId]=url;
+        saveDB('pm03_plan',PM03_PLAN);
+        savePM03Supa(p,true);
+        showAlert('📷 Foto guardada para actividad '+actId);
+        var m=document.getElementById('modal-cierre-pm03');if(m)m.remove();
+        abrirCierrePM03(pmId);
+      }).catch(function(){
+        // Sin conexión o falló la subida: se guarda local en base64 (solo este
+        // dispositivo), como antes, para no perder la foto -- queda pendiente de
+        // volver a tomarla cuando haya señal para que de verdad se suba.
+        var reader=new FileReader();
+        reader.onload=function(ev){
+          if(!p.fotosActividades)p.fotosActividades={};
+          p.fotosActividades[actId]=ev.target.result;
+          saveDB('pm03_plan',PM03_PLAN);
+          showAlert('⚠️ Sin conexión: la foto se guardó solo en este celular. Vuelve a tomarla cuando tengas señal para que se suba.','error');
+          var m=document.getElementById('modal-cierre-pm03');if(m)m.remove();
+          abrirCierrePM03(pmId);
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+    if(_pm3ImgsFetched[pmId]){ _procesar(); }
+    else{ _pm3FetchFirmasPM03(pmId,function(){ _procesar(); }); }
   };
   input.click();
 }
