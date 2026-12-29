@@ -2978,20 +2978,32 @@ function renderPM03(){
   // Asignación múltiple (admin/super) -- pedido por Jorge 2026-12-03: permite
   // seleccionar varias PM03 de la lista (de cualquier línea/área) y asignarlas
   // de un jalón a un técnico, sin entrar al detalle de cada una.
+  // "Asignar permanentemente" / "Quitar permanente" (pedido 2026-12-23, tope de
+  // 1 año y botón de quitar agregados 2026-12-29): _pm3MultiPermanente puede ser
+  // false (asignar varias, normal), true (asignar permanentemente) o 'quitar'
+  // (quitar permanente) -- ver asignarMultiplesPM03.
   if(isAdmin){
     if(window._pm3MultiMode){
       var nSel=Object.keys(window._pm3MultiSel||{}).length;
-      var _pm3Perm=!!window._pm3MultiPermanente;
-      html+='<div style="background:'+(_pm3Perm?'#fef3c7':'#ede9fe')+';border:1.5px solid '+(_pm3Perm?'#d97706':'#7c3aed')+';border-radius:10px;margin:0 16px 10px;padding:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
-        +'<span style="font-size:.8rem;font-weight:700;color:'+(_pm3Perm?'#92400e':'#5b21b6')+';flex:1 1 100%">'+(_pm3Perm?'♾️ ':'✅ ')+nSel+' seleccionada(s)'+(_pm3Perm?' — se liga a futuro':'')+'</span>'
-        +'<select id="pm3-multi-tec" class="form-control" style="flex:1;padding:6px;font-size:.82rem"><option value="">Técnico…</option>'+getTecnicos().map(function(u){return '<option value="'+u.id+'">'+u.nombre+'</option>';}).join('')+'</select>'
-        +'<button onclick="asignarMultiplesPM03()" style="padding:7px 12px;border-radius:8px;border:none;background:'+(_pm3Perm?'#d97706':'#7c3aed')+';color:#fff;font-weight:700;font-size:.8rem;cursor:pointer">Asignar</button>'
-        +'<button onclick="_pm3ToggleMultiMode()" style="padding:7px 12px;border-radius:8px;border:1.5px solid '+(_pm3Perm?'#d97706':'#7c3aed')+';background:#fff;color:'+(_pm3Perm?'#92400e':'#5b21b6')+';font-weight:700;font-size:.8rem;cursor:pointer">Cancelar</button>'
+      var _pm3Perm=window._pm3MultiPermanente;
+      var _pm3EsQuitar=_pm3Perm==='quitar';
+      var _pm3Bg=_pm3EsQuitar?'#fee2e2':(_pm3Perm?'#fef3c7':'#ede9fe');
+      var _pm3Bd=_pm3EsQuitar?'#dc2626':(_pm3Perm?'#d97706':'#7c3aed');
+      var _pm3Tx=_pm3EsQuitar?'#991b1b':(_pm3Perm?'#92400e':'#5b21b6');
+      var _pm3Icon=_pm3EsQuitar?'♻️ ':(_pm3Perm?'♾️ ':'✅ ');
+      var _pm3Suf=_pm3EsQuitar?' — se libera a futuro (hasta 1 año)':(_pm3Perm?' — se liga a futuro (hasta 1 año)':'');
+      var _pm3BtnLbl=_pm3EsQuitar?'Quitar':'Asignar';
+      html+='<div style="background:'+_pm3Bg+';border:1.5px solid '+_pm3Bd+';border-radius:10px;margin:0 16px 10px;padding:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
+        +'<span style="font-size:.8rem;font-weight:700;color:'+_pm3Tx+';flex:1 1 100%">'+_pm3Icon+nSel+' seleccionada(s)'+_pm3Suf+'</span>'
+        +(_pm3EsQuitar?'':'<select id="pm3-multi-tec" class="form-control" style="flex:1;padding:6px;font-size:.82rem"><option value="">Técnico…</option>'+getTecnicos().map(function(u){return '<option value="'+u.id+'">'+u.nombre+'</option>';}).join('')+'</select>')
+        +'<button onclick="asignarMultiplesPM03()" style="padding:7px 12px;border-radius:8px;border:none;background:'+_pm3Bd+';color:#fff;font-weight:700;font-size:.8rem;cursor:pointer">'+_pm3BtnLbl+'</button>'
+        +'<button onclick="_pm3ToggleMultiMode()" style="padding:7px 12px;border-radius:8px;border:1.5px solid '+_pm3Bd+';background:#fff;color:'+_pm3Tx+';font-weight:700;font-size:.8rem;cursor:pointer">Cancelar</button>'
         +'</div>';
     } else {
       html+='<div style="padding:0 16px 10px;display:flex;gap:6px;flex-wrap:wrap">'
         +'<button onclick="_pm3ToggleMultiMode(false)" style="padding:6px 12px;border-radius:20px;border:1.5px solid #7c3aed;background:#fff;color:#5b21b6;font-size:.78rem;font-weight:600;cursor:pointer">✅ Asignar varias</button>'
         +'<button onclick="_pm3ToggleMultiMode(true)" style="padding:6px 12px;border-radius:20px;border:1.5px solid #d97706;background:#fff;color:#92400e;font-size:.78rem;font-weight:600;cursor:pointer">♾️ Asignar permanentemente</button>'
+        +'<button onclick="_pm3ToggleMultiMode(\'quitar\')" style="padding:6px 12px;border-radius:20px;border:1.5px solid #dc2626;background:#fff;color:#991b1b;font-size:.78rem;font-weight:600;cursor:pointer">♻️ Quitar permanente</button>'
         +'</div>';
     }
   }
@@ -3049,13 +3061,19 @@ function renderPM03(){
 
 // Asignación múltiple de PM03 desde la lista por semana -- pedido por Jorge 2026-12-03.
 // permanente=true (botón "♾️ Asignar permanentemente", pedido 2026-12-23): mismo
-// modo de selección, pero al guardar también liga al técnico elegido cualquier
-// otra PM03 de la misma línea+equipo+actividad desde esta semana hacia
-// adelante (ver asignarMultiplesPM03).
+// modo de selección, pero al guardar también liga al técnico elegido a cualquier
+// otra PM03 de la misma línea+equipo+actividad desde esta semana y hasta 1 año
+// (52 semanas) después (tope agregado 2026-12-29, antes no había límite).
+// permanente='quitar' (botón "♻️ Quitar permanente", agregado 2026-12-29): mismo
+// alcance, pero libera esas PM03 a "Sin asignar" en vez de asignar un técnico.
+// Ver asignarMultiplesPM03.
 function _pm3ToggleMultiMode(permanente){
   window._pm3MultiMode = !window._pm3MultiMode;
   window._pm3MultiSel = {};
-  window._pm3MultiPermanente = window._pm3MultiMode ? !!permanente : false;
+  // permanente: false (asignar varias), true (asignar permanentemente) o
+  // 'quitar' (quitar permanente) -- se conserva tal cual, sin forzar booleano,
+  // para distinguir 'quitar' de true.
+  window._pm3MultiPermanente = window._pm3MultiMode ? (permanente||false) : false;
   renderPM03();
 }
 function _pm3ToggleSel(id){
@@ -3064,13 +3082,25 @@ function _pm3ToggleSel(id){
   else window._pm3MultiSel[id]=true;
   renderPM03();
 }
+// Clave numérica ordenable año+semana -- *53 (no *100) para poder sumarle
+// semanas directamente y que el tope de 1 año cruce de año correctamente
+// (pedido por Jorge 2026-12-29, ver asignarMultiplesPM03).
+function _pm3ClaveSemana(anio,semana){
+  return (anio||currentYear())*53+(semana||0);
+}
 function asignarMultiplesPM03(){
-  var tecSel=document.getElementById('pm3-multi-tec');
-  if(!tecSel||!tecSel.value){showAlert('Selecciona un técnico','error');return;}
-  var tecId=tecSel.value, tecNom=tecSel.options[tecSel.selectedIndex].text;
+  var modo=window._pm3MultiPermanente; // false | true | 'quitar'
+  var esQuitar=modo==='quitar';
+  var tecId,tecNom;
+  if(esQuitar){
+    tecId='';tecNom='Sin asignar';
+  } else {
+    var tecSel=document.getElementById('pm3-multi-tec');
+    if(!tecSel||!tecSel.value){showAlert('Selecciona un técnico','error');return;}
+    tecId=tecSel.value; tecNom=tecSel.options[tecSel.selectedIndex].text;
+  }
   var ids=Object.keys(window._pm3MultiSel||{});
   if(!ids.length){showAlert('Selecciona al menos una PM03','error');return;}
-  var permanente=!!window._pm3MultiPermanente;
   var afectadas=[];
   var vistos={};
   ids.forEach(function(id){
@@ -3079,51 +3109,60 @@ function asignarMultiplesPM03(){
     vistos[p.id]=true;
     p.tecnicoId=tecId;p.tecnicoNombre=tecNom;afectadas.push(p);
   });
-  // "Asignar permanentemente" (pedido por Jorge 2026-12-23): además de las
-  // seleccionadas, liga esta misma persona a cualquier otra PM03 de la misma
-  // línea+equipo+actividad (comparación sin acentos/mayúsculas, ver
-  // _normTxtAct) desde la semana de cada seleccionada hacia adelante --
+  // "Asignar permanentemente" / "Quitar permanente" (pedido por Jorge 2026-12-23,
+  // tope de 1 año y "quitar" agregados 2026-12-29): además de las seleccionadas,
+  // liga (o libera) esta misma persona en cualquier otra PM03 de la misma
+  // línea+equipo+actividad (comparación sin acentos/mayúsculas, ver _normTxtAct)
+  // desde la semana de cada seleccionada y hasta 52 semanas (1 año) después --
   // las semanas anteriores NUNCA se tocan (regla de la app: lo que ya pasó es
-  // historial). Tampoco pisa PM03 ya cerradas.
-  if(permanente){
+  // historial), y más allá del año tampoco, para revisarlo de nuevo cada año en
+  // vez de tocar de un jalón cientos de PM03 a años de distancia (esto fue lo
+  // que saturó la conexión del dispositivo de Jorge el 2026-12-29 con Cocedor 1).
+  // Tampoco pisa PM03 ya cerradas.
+  if(modo===true||esQuitar){
     ids.forEach(function(id){
       var origen=PM03_PLAN.find(function(x){return x.id===id;});
       if(!origen) return;
       var nLinea=_normTxtAct(origen.linea), nComp=_normTxtAct(origen.componente), nAct=_normTxtAct(origen.actividad);
-      var keyDesde=(origen.año||origen.anio||currentYear())*100+(origen.semana||0);
+      var keyDesde=_pm3ClaveSemana(origen.año||origen.anio,origen.semana);
+      var keyLimite=keyDesde+52;
       PM03_PLAN.forEach(function(p){
         if(vistos[p.id]) return;
         if(p.estado==='cerrada') return;
         if(_normTxtAct(p.linea)!==nLinea||_normTxtAct(p.componente)!==nComp||_normTxtAct(p.actividad)!==nAct) return;
-        var keyP=(p.año||p.anio||currentYear())*100+(p.semana||0);
-        if(keyP<keyDesde) return;
+        var keyP=_pm3ClaveSemana(p.año||p.anio,p.semana);
+        if(keyP<keyDesde||keyP>keyLimite) return;
         vistos[p.id]=true;
         p.tecnicoId=tecId;p.tecnicoNombre=tecNom;afectadas.push(p);
       });
     });
   }
   saveDB('pm03_plan',PM03_PLAN);
-  // Fix 2026-12-04: igual que en _pm3GuardarFirmasOverride — antes de reguardar cada
-  // PM03 afectada (savePM03Supa), si este dispositivo todavía no confirmó en esta
-  // sesión las firmas/fotos reales de esa PM03 puntual, se traen primero. savePM03Supa
-  // ya protege contra borrar una firma por no tenerla cargada, pero trayéndola antes
-  // el guardado queda con el dato más fresco posible desde el primer intento.
-  var pendientes=afectadas.length;
   function _terminar(){
-    showAlert('Asignadas '+afectadas.length+' PM03 a '+tecNom);
+    showAlert((esQuitar?'Liberadas ':'Asignadas ')+afectadas.length+' PM03'+(esQuitar?'':' a '+tecNom));
     window._pm3MultiMode=false; window._pm3MultiSel={}; window._pm3MultiPermanente=false;
     renderPM03();
   }
-  if(!pendientes){ _terminar(); return; }
-  afectadas.forEach(function(p){
+  if(!afectadas.length){ _terminar(); return; }
+  // Fix 2026-12-29 (pedido por Jorge): antes se guardaban todas las PM03
+  // afectadas al mismo tiempo (forEach disparando todas las peticiones en
+  // paralelo) -- con una serie grande esto saturaba la conexión del
+  // dispositivo y provocaba una ráfaga de conflictos de versión más el
+  // "Sin conexión" permanente (caso Cocedor 1, 2026-12-29). Ahora se procesan
+  // una por una, en orden, esperando a que cada guardado (prefetch de firmas +
+  // savePM03Supa) termine antes de empezar el siguiente.
+  var _pm3Idx=0;
+  function _pm3GuardarSiguiente(){
+    if(_pm3Idx>=afectadas.length){ _terminar(); return; }
+    var p=afectadas[_pm3Idx];
+    _pm3Idx++;
     function _guardarEsta(){
-      savePM03Supa(p);
-      pendientes--;
-      if(pendientes<=0) _terminar();
+      Promise.resolve(savePM03Supa(p)).then(function(){ _pm3GuardarSiguiente(); });
     }
     if(_pm3ImgsFetched[p.id]){ _guardarEsta(); }
     else{ _pm3FetchFirmasPM03(p.id,function(){ _guardarEsta(); }); }
-  });
+  }
+  _pm3GuardarSiguiente();
 }
 var _pm3ImgsFetched={};
 function showDetallePM03(id){
@@ -3546,6 +3585,11 @@ function abrirCierrePM03(id){
   if(!p.actividadesEstadoInicial) p.actividadesEstadoInicial={};
   if(!p.actividadesEstadoFinal) p.actividadesEstadoFinal={};
   if(!p.comentariosActividades) p.comentariosActividades={};
+  // Comentario del Coordinador de Mtto por actividad (pedido por Jorge
+  // 2026-12-29): campo paralelo al comentario del técnico, independiente --
+  // solo admin/super lo ven y lo editan (ver render más abajo y
+  // confirmarCierrePM03). Nunca se usa para reemplazar comentariosActividades.
+  if(!p.comentariosCoordinador) p.comentariosCoordinador={};
   if(!p.medicionesActividades) p.medicionesActividades={};
   if(!p.fotosActividades) p.fotosActividades={};
   if(!p.horasActividades) p.horasActividades={};
@@ -3575,6 +3619,7 @@ function abrirCierrePM03(id){
       var curI = p.actividadesEstadoInicial[a.id]||'';
       var curF = p.actividadesEstadoFinal[a.id]||'';
       var com  = p.comentariosActividades[a.id]||'';
+      var comCoord = p.comentariosCoordinador[a.id]||'';
       var hrs  = p.horasActividades[a.id]||'';
       var pers = p.personasActividades[a.id]||1;
 
@@ -3667,6 +3712,16 @@ function abrirCierrePM03(id){
             +'<textarea id="pm3-com-'+a.id+'" class="form-control" rows="2" placeholder="Describe las observaciones de esta actividad..." oninput="pm3SaveCache(\''+id+'\')" style="padding:7px;font-size:.82rem;resize:none">'+com+'</textarea>'
           )
         )
+
+        // Comentario del Coordinador de Mtto (pedido por Jorge 2026-12-29):
+        // cuadro aparte del comentario del técnico, solo visible/editable para
+        // admin/super. No aplica al paso de LOTO (ese nunca tiene comentario).
+        +((!_esPasoLoto(a)&&(currentUser.rol==='admin'||currentUser.rol==='super'))?(
+          '<div style="margin-top:6px;background:#f5f3ff;border:1px dashed #a78bfa;border-radius:8px;padding:8px">'
+          +'<div style="font-size:.72rem;font-weight:700;color:#5b21b6;margin-bottom:3px">💬 Comentario Coordinador Mtto <span style="font-weight:400;color:#8b5cf6">(solo admin)</span></div>'
+          +'<textarea id="pm3-comcoord-'+a.id+'" class="form-control" rows="2" placeholder="Nota del coordinador para esta actividad..." oninput="pm3SaveCache(\''+id+'\')" style="padding:7px;font-size:.82rem;resize:none">'+comCoord+'</textarea>'
+          +'</div>'
+        ):'')
 
         // Medición (referencia vs medido), solo si la actividad la requiere
         +(function(){
@@ -3946,6 +4001,11 @@ function confirmarCierrePM03(id){
   var comentariosActs={}, personasActs={}, estadosFinal={};
   var faltanComentarios=[], faltanEstadoFinal=[], faltanMediciones=[];
   var pm02GeneradasIds=[];
+  // Comentario Coordinador Mtto (pedido por Jorge 2026-12-29): solo se lee y
+  // se sobreescribe si quien guarda es admin/super -- así un técnico cerrando
+  // su PM03 nunca borra lo que el coordinador ya había anotado.
+  var esCoordMtto=(currentUser.rol==='admin'||currentUser.rol==='super');
+  var comentariosCoordAct=esCoordMtto?{}:null;
 
   if(proto&&proto.actividades){
     proto.actividades.forEach(function(a){
@@ -3953,6 +4013,10 @@ function confirmarCierrePM03(id){
       var pers=document.getElementById('pm3-pers-'+a.id);
       comentariosActs[a.id]=com?com.value.trim():'';
       personasActs[a.id]=pers?parseInt(pers.value)||1:1;
+      if(esCoordMtto){
+        var comCo=document.getElementById('pm3-comcoord-'+a.id);
+        comentariosCoordAct[a.id]=comCo?comCo.value.trim():'';
+      }
 
       // Medición (referencia vs medido): re-leer y validar que los 3 puntos estén completos
       if(a.medicion){
@@ -4059,6 +4123,7 @@ function confirmarCierrePM03(id){
   var totalHrs=p.diasTrabajo.reduce(function(s,d){return s+parseFloat((diffMin(d.horaInicio,d.horaFin)/60).toFixed(2));},0);
   p.horasCierre=Math.round(totalHrs*100)/100;
   p.comentariosActividades=comentariosActs;
+  if(esCoordMtto) p.comentariosCoordinador=comentariosCoordAct;
   p.personasActividades=personasActs;
   p.actividadesEstadoFinal=estadosFinal;
   p.pm02GeneradasActividades=pm02GeneradasIds;
@@ -16889,7 +16954,7 @@ function syncSupabase(){
   }
   _sincronizarOrdenes();
   function _sincronizarPM03Plan(){
-  supaFetchPaginado('pm03_plan','order=semana.asc&select=actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,unidad_id,version',1000).then(function(rows){
+  supaFetchPaginado('pm03_plan','order=semana.asc&select=actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,comentarios_coordinador,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,unidad_id,version',1000).then(function(rows){
     // 2026-12-23: antes solo "rows null/undefined" contaba como falla -- una
     // respuesta 200 con lista vacía (ej. un hipo de permisos/RLS que no tira
     // error pero tampoco deja ver nada) se tomaba como "ya cargó bien y no hay
@@ -17045,6 +17110,16 @@ function syncSupabase(){
           var supD=r.draft_ts||0, locD=local&&local._draftTs?local._draftTs:0;
           try{ sup=sup?JSON.parse(sup):null; }catch(e){ sup=null; }
           // Usar el más reciente
+          if(supD>=locD) return sup||loc;
+          return loc||sup;
+        })(),
+        // Comentario Coordinador Mtto (pedido por Jorge 2026-12-29): mismo
+        // criterio "el más reciente" que comentariosActividades.
+        comentariosCoordinador:(function(){
+          var sup=r.comentarios_coordinador;
+          var loc=local?local.comentariosCoordinador:null;
+          var supD=r.draft_ts||0, locD=local&&local._draftTs?local._draftTs:0;
+          try{ sup=sup?JSON.parse(sup):null; }catch(e){ sup=null; }
           if(supD>=locD) return sup||loc;
           return loc||sup;
         })(),
@@ -17491,7 +17566,7 @@ function reintentarOrdenesSync(){
 setTimeout(reintentarOrdenesSync, 5000);
 setInterval(reintentarOrdenesSync, 5*60*1000);
 function savePM03Supa(p,silencioso){
-  var payload={id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,ts:p.ts||Date.now(),unidad_id:p.unidadId||undefined,liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,usa_grasa:typeof p.usaGrasa==='boolean'?p.usaGrasa:null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
+  var payload={id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,ts:p.ts||Date.now(),unidad_id:p.unidadId||undefined,liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,usa_grasa:typeof p.usaGrasa==='boolean'?p.usaGrasa:null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,comentarios_coordinador:p.comentariosCoordinador?JSON.stringify(p.comentariosCoordinador):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
   semanas_vencidas:p.semanasVencidas&&p.semanasVencidas.length?JSON.stringify(p.semanasVencidas):undefined,
   motivo_recorrido:p.motivoRecorrido||undefined,
   protocolo_snapshot:p.protocoloSnapshot?JSON.stringify(p.protocoloSnapshot):undefined,
@@ -24583,9 +24658,25 @@ function firmaCeldaImg(titulo, img, nombre, ts){
 function imprimirProtocoloPM03(id){
   var p = PM03_PLAN.find(function(x){return x.id===id;});
   if(!p){showAlert('PM03 no encontrada','error');return;}
-  var proto = _pm3ProtocoloEfectivo(p);
   var win = window.open('','_blank');
   if(!win){showAlert('Activa ventanas emergentes para imprimir','error');return;}
+  win.document.write('<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Cargando protocolo…</title></head><body style="font-family:Arial,sans-serif;padding:60px;text-align:center;color:#6b7280">Cargando protocolo…</body></html>');
+  win.document.close();
+  // Fotos y firmas (imagen) no viajan en la sincronización general -- se traen
+  // puntual aquí (igual que showDetallePM03) para que el protocolo impreso
+  // siempre muestre las fotos y firmas reales más recientes. La ventana se abre
+  // ANTES de pedir el fetch (y de forma síncrona en el click) para que el
+  // navegador no bloquee el pop-up; se rellena cuando llega la respuesta
+  // (rediseño pedido por Jorge 2026-12-29: antes solo se avisaba "hay una foto"
+  // sin mostrarla; ahora si no se trae primero la real, no se puede incrustar).
+  _pm3FetchFirmasPM03(id,function(){
+    _renderImprimirProtocoloPM03(id,win);
+  });
+}
+function _renderImprimirProtocoloPM03(id,win){
+  var p = PM03_PLAN.find(function(x){return x.id===id;});
+  if(!p){ try{win.document.body.innerHTML='PM03 no encontrada.';}catch(e){} return; }
+  var proto = _pm3ProtocoloEfectivo(p);
 
   // Días de trabajo — reemplaza el viejo "Fecha inicio/Fecha término" (que mostraba
   // la misma fecha dos veces y nunca mostraba horas). Usa p.diasTrabajo (fecha +
@@ -24625,187 +24716,249 @@ function imprimirProtocoloPM03(id){
     ? p.tecnicosAdicionales.map(function(t){return t.nombre+(t.horas?' ('+t.horas+'h)':'');}).join(', ')
     : '';
 
-  // Actividades del protocolo
-  var actRows = '';
+  // Actividades del protocolo — tarjetas (rediseño pedido por Jorge 2026-12-29,
+  // antes era una tabla plana). Incluye el Comentario Coordinador Mtto (siempre
+  // visible aquí, sin importar el rol de quien consulte/imprime) y, ahora sí,
+  // la foto real incrustada por actividad en vez de solo avisar que existe.
+  function _pm3PillEstado(e,campo){
+    if(!e) return '<span class="pill neu">—</span>';
+    if(e==='SI') return '<span class="pill ok">✅ Aplicado</span>';
+    if(e==='NO') return '<span class="pill neu">➖ No aplica</span>';
+    if(e==='SIGUE') return '<span class="pill ok">✅ Sigue</span>';
+    if(e==='BAJA') return '<span class="pill mal">🏷️ Baja</span>';
+    if(e==='B') return '<span class="pill ok">Bien</span>';
+    if(e==='R') return '<span class="pill reg">Regular</span>';
+    if(e==='C') return '<span class="pill mal">'+(campo==='inicial'?'Mal':'Reprogramar')+'</span>';
+    return '<span class="pill neu">'+e+'</span>';
+  }
+  var actCards = '';
+  var totalActs = 0, totalPersMax = 1;
   if(proto && proto.actividades){
+    totalActs = proto.actividades.length;
     proto.actividades.forEach(function(a){
       var estI = (p.actividadesEstadoInicial||{})[a.id] || '';
       var estF = (p.actividadesEstadoFinal||p.actividadesEstado||{})[a.id] || '';
       var com  = (p.comentariosActividades||{})[a.id] || '';
-      // Colores estado
-      function estCell(e){
-        if(e==='SI') return '<span style="font-weight:800;color:#16a34a">✓</span>';
-        if(e==='NO') return '<span style="font-weight:800;color:#6b7280">—</span>';
-        var col=e==='B'?'#16a34a':e==='R'?'#d97706':e==='C'?'#dc2626':'#000';
-        return e?('<span style="font-weight:800;color:'+col+'">'+e+'</span>'):'';
-      }
-      actRows += '<tr>'
-        +'<td style="text-align:center;width:25px;font-size:10px">'+a.id+'</td>'
-        +'<td style="font-size:9px;padding:3px 4px;line-height:1.3">'+a.desc+'</td>'
-        +'<td style="text-align:center;width:35px;font-size:10px">'+(a.tipo||a.esp)+'</td>'
-        +'<td style="text-align:center;width:28px">'+estCell(estI)+'</td>'
-        +'<td style="text-align:center;width:28px">'+estCell(estF)+'</td>'
-        +'<td style="font-size:9px;padding:3px 4px">'+com+'</td>'
-        +'</tr>';
-      if(a.comoSeHace){
-        actRows += '<tr><td colspan="6" style="font-size:8.5px;padding:3px 6px;background:#f8fafc;color:#374151;text-align:left">'
-          +'<strong>📖 Cómo se hace:</strong> '+String(a.comoSeHace).replace(/\n/g,'<br>')
-          +'</td></tr>';
-      }
-      // Medición (referencia vs medido), si la actividad la requiere y se capturó
-      var med = (p.medicionesActividades||{})[a.id];
+      var comCoord = (p.comentariosCoordinador||{})[a.id] || '';
+      var fotoAct = (p.fotosActividades||{})[a.id] || '';
+      var pers = (p.personasActividades||{})[a.id]||1;
+      if(pers>totalPersMax) totalPersMax=pers;
+
+      var estadoHTML = (estI||estF)
+        ? ('<div class="mini"><div class="lbl">Estado inicial</div>'+_pm3PillEstado(estI,'inicial')+'</div>'
+           +'<div class="flecha">→</div>'
+           +'<div class="mini"><div class="lbl">Estado final</div>'+_pm3PillEstado(estF,'final')+'</div>')
+        : '';
+
+      var medHTML='';
+      var med=(p.medicionesActividades||{})[a.id];
       if(med && med.length){
-        var ptsConDatos = med.filter(function(m){return m&&(m.referencia!=null||m.medido!=null);});
+        var ptsConDatos=med.filter(function(m){return m&&(m.referencia!=null||m.medido!=null);});
         if(ptsConDatos.length){
-          var uni = a.medicion&&a.medicion.unidad?a.medicion.unidad:'';
-          var medTxt = ptsConDatos.map(function(m,mi){
-            var errTxt = m.error!=null?' (error '+m.error.toFixed(1)+'%)':'';
+          var uni=a.medicion&&a.medicion.unidad?a.medicion.unidad:'';
+          var medTxt=ptsConDatos.map(function(m,mi){
+            var errTxt=m.error!=null?' (error '+m.error.toFixed(1)+'%)':'';
             return 'P'+(mi+1)+': ref '+(m.referencia!=null?m.referencia:'—')+' / medido '+(m.medido!=null?m.medido:'—')+(uni?' '+uni:'')+errTxt;
           }).join(' · ');
-          actRows += '<tr><td colspan="6" style="font-size:8.5px;padding:3px 6px;background:#fffbeb;color:#92400e;text-align:left">'
-            +'<strong>🔢 Medición:</strong> '+medTxt
-            +'</td></tr>';
+          medHTML = '<div class="com-box med"><span class="tag">🔢 Medición'+(uni?' ('+uni+')':'')+'</span>'+medTxt+'</div>';
         }
       }
-      // Indicador de foto adjunta — la imagen no se incluye en el PDF, solo se avisa
-      // que existe (consultable en la app) para no inflar/complicar el formato impreso.
-      if((p.fotosActividades||{})[a.id]){
-        actRows += '<tr><td colspan="6" style="font-size:8.5px;padding:2px 6px;background:#f0fdf4;color:#166534;text-align:left">📷 Esta actividad tiene una foto adjunta — disponible en la app</td></tr>';
-      }
+
+      actCards += '<div class="act">'
+        +'<div class="act-head">'
+        +'<div class="act-num">'+a.id+'</div>'
+        +'<div class="act-desc">'+a.desc+'</div>'
+        +(a.tipo||a.esp?'<div class="act-tag">'+(a.tipo||a.esp)+'</div>':'')
+        +'</div>'
+        +'<div class="act-body">'
+        +estadoHTML
+        +(a.comoSeHace?'<div class="com-box como"><span class="tag">📖 Cómo se hace</span>'+String(a.comoSeHace).replace(/\n/g,'<br>')+'</div>':'')
+        +(com?'<div class="com-box"><span class="tag">💬 Comentario técnico</span>'+com+'</div>':'')
+        +(comCoord?'<div class="com-box coord"><span class="tag">💬 Comentario Coordinador Mtto</span>'+comCoord+'</div>':'')
+        +medHTML
+        +(fotoAct?'<div class="foto-act"><img src="'+fotoAct+'"></div>':'')
+        +'</div></div>';
     });
-    for(var i=(proto.actividades.length+1);i<=10;i++){
-      actRows+='<tr><td style="text-align:center;font-size:10px">'+i+'</td><td></td><td></td><td></td><td></td><td></td></tr>';
-    }
   }
 
   // Liberación (Calidad / Producción / Admin) — solo se muestra si se usó ese flujo
   var tieneLiberacion = p.liberadoPor || p.liberadoProdPor || p.liberadoAdminPor;
   var liberacionHTML = '';
   if(tieneLiberacion){
-    liberacionHTML = '<div class="seccion" style="margin-bottom:0">Liberación</div>'
-      +'<table style="margin-bottom:6px"><tr>'
-      +'<td style="font-weight:700;width:110px">Calidad</td><td>'+(p.liberadoPor?(p.liberadoPor+(p.liberadoTs?' — '+new Date(p.liberadoTs).toLocaleDateString('es-MX'):'')):'Pendiente')+'</td>'
-      +'<td style="font-weight:700;width:110px">Producción</td><td>'+(p.liberadoProdPor?(p.liberadoProdPor+(p.liberadoProdTs?' — '+new Date(p.liberadoProdTs).toLocaleDateString('es-MX'):'')):'Pendiente')+'</td>'
-      +'</tr><tr>'
-      +'<td style="font-weight:700">Admin / Mtto</td><td colspan="3">'+(p.liberadoAdminPor?(p.liberadoAdminPor+(p.liberadoAdminTs?' — '+new Date(p.liberadoAdminTs).toLocaleDateString('es-MX'):'')):'Pendiente')+'</td>'
-      +'</tr>'
-      +(p.rechazoCalidad?('<tr><td style="font-weight:700;color:#dc2626">Rechazo Calidad</td><td colspan="3" style="color:#dc2626">'+p.rechazoCalidad+'</td></tr>'):'')
-      +'</table>';
+    liberacionHTML = '<div class="seccion-tit"><span class="px">✅ Liberación</span><span class="linea"></span></div>'
+      +'<div class="dos-col">'
+      +'<div class="campo"><div class="lbl">Calidad</div><div class="val">'+(p.liberadoPor?(p.liberadoPor+(p.liberadoTs?' — '+new Date(p.liberadoTs).toLocaleDateString('es-MX'):'')):'Pendiente')+'</div></div>'
+      +'<div class="campo"><div class="lbl">Producción</div><div class="val">'+(p.liberadoProdPor?(p.liberadoProdPor+(p.liberadoProdTs?' — '+new Date(p.liberadoProdTs).toLocaleDateString('es-MX'):'')):'Pendiente')+'</div></div>'
+      +'<div class="campo full"><div class="lbl">Admin / Mtto</div><div class="val">'+(p.liberadoAdminPor?(p.liberadoAdminPor+(p.liberadoAdminTs?' — '+new Date(p.liberadoAdminTs).toLocaleDateString('es-MX'):'')):'Pendiente')+'</div></div>'
+      +(p.rechazoCalidad?('<div class="campo full" style="border-color:#fecaca;background:#fff5f5"><div class="lbl" style="color:#dc2626">Rechazo Calidad</div><div class="val" style="color:#dc2626">'+p.rechazoCalidad+'</div></div>'):'')
+      +'</div>';
   }
 
-  // Nota de fotos generales (no ligadas a una actividad en particular)
-  var notaFotosGenerales = (p.fotos&&p.fotos.length) ? ('<div style="font-size:9px;color:#166534;margin-top:4px">📷 '+p.fotos.length+' foto(s) adicionales adjuntas en la app (no incluidas en este PDF)</div>') : '';
+  // Fotos generales (no ligadas a una actividad en particular) — ahora
+  // incrustadas de verdad, en vez de solo avisar que existen.
+  var fotosGeneralesHTML = (p.fotos&&p.fotos.length)
+    ? ('<div class="seccion-tit"><span class="px">📷 Fotos adicionales</span><span class="linea"></span></div>'
+       +'<div class="grid-fotos">'+p.fotos.map(function(f){return '<img src="'+f+'">';}).join('')+'</div>')
+    : '';
+
+  function _pm3FirmaCard(titulo,img,nombre,ts){
+    var firmado=!!img;
+    var fecha=ts?new Date(ts).toLocaleDateString('es-MX',{day:'2-digit',month:'2-digit',year:'numeric'}):'';
+    return '<div class="firma'+(firmado?' ok':'')+'">'
+      +'<div class="linea-firma">'+(firmado?'<img src="'+img+'">':'')+'</div>'
+      +'<div class="rol">'+titulo+'</div>'
+      +'<div class="nombre">'+(nombre||'___________________')+'</div>'
+      +'<div class="fecha">'+(fecha||'Firma y Nombre')+'</div>'
+      +'</div>';
+  }
 
   var html = '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">'
     +'<title>'+( proto?proto.codigo:'REG-MTT')+' — '+p.linea+'</title>'
     +'<style>'
-    +'*{margin:0;padding:0;box-sizing:border-box;}'
-    +'body{font-family:Arial,sans-serif;font-size:11px;padding:12px;color:#000}'
-    +'table{width:100%;border-collapse:collapse;}'
-    +'td,th{border:1px solid #000;padding:3px 5px;}'
-    +'th{background:#d0d0d0;font-weight:700;font-size:10px;text-align:center}'
-    +'.titulo{font-size:14px;font-weight:700;text-align:center;padding:6px}'
-    +'.codigo{font-size:11px;font-weight:700;text-align:right;}'
-    +'.seccion{background:#d0d0d0;font-weight:700;font-size:10px;padding:4px 6px;text-transform:uppercase;border:1px solid #000}'
-    +'.firma-box{border:1px solid #000;height:60px;min-width:120px;text-align:center;padding-top:40px;font-size:9px;color:#555}'
-    +'@media print{body{padding:0}button{display:none}}'
+    +':root{--navy:#1a3c5e;--green:#16a34a;--green-bg:#dcfce7;--amber:#d97706;--amber-bg:#fef3c7;--red:#dc2626;--red-bg:#fee2e2;--purple:#7c3aed;--purple-bg:#f5f3ff;--gray:#6b7280;--line:#e5e7eb;--bgsoft:#f8fafc;}'
+    +'*{box-sizing:border-box;}'
+    +'body{font-family:"Segoe UI",Arial,sans-serif;background:#e9edf1;margin:0;padding:20px;color:#1f2937;}'
+    +'.barra-aviso{max-width:850px;margin:0 auto 14px;display:flex;justify-content:flex-end;}'
+    +'.barra-aviso button{background:var(--navy);color:#fff;border:none;border-radius:7px;padding:10px 18px;font-weight:700;cursor:pointer;font-size:13px;}'
+    +'.hoja{max-width:850px;margin:0 auto;background:#fff;border-radius:14px;box-shadow:0 2px 14px rgba(0,0,0,.08);padding:26px 30px 30px;}'
+    +'.encabezado{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid var(--navy);padding-bottom:12px;margin-bottom:14px;gap:10px;}'
+    +'.marca{display:flex;align-items:center;gap:9px;}'
+    +'.marca .logo{width:38px;height:38px;border-radius:9px;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex-shrink:0;}'
+    +'.marca .nombre{font-weight:800;color:var(--navy);font-size:13px;line-height:1.1;}'
+    +'.marca .sub{font-size:10px;color:var(--gray);}'
+    +'.titulo-doc{text-align:center;}'
+    +'.titulo-doc .t1{font-size:15px;font-weight:800;color:var(--navy);}'
+    +'.titulo-doc .t2{font-size:10.5px;color:var(--gray);margin-top:2px;}'
+    +'.codigo-doc{text-align:right;font-size:10px;color:var(--gray);}'
+    +'.codigo-doc .cod{font-weight:800;color:var(--navy);font-size:12px;}'
+    +'.folio{font-weight:800;color:var(--purple);}'
+    +'.grid-info{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:16px;}'
+    +'.info-card{background:var(--bgsoft);border:1px solid var(--line);border-radius:9px;padding:8px 10px;}'
+    +'.info-card.wide{grid-column:span 2;}'
+    +'.info-card .lbl{font-size:8.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--gray);font-weight:700;margin-bottom:2px;}'
+    +'.info-card .val{font-size:12px;font-weight:700;color:#111827;}'
+    +'.seccion-tit{display:flex;align-items:center;gap:8px;margin:18px 0 9px;}'
+    +'.seccion-tit .px{background:var(--navy);color:#fff;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;padding:5px 11px;border-radius:7px;}'
+    +'.seccion-tit .linea{flex:1;height:1px;background:var(--line);}'
+    +'table.tabla-dias{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:4px;}'
+    +'table.tabla-dias td,table.tabla-dias th{border:1px solid var(--line);padding:5px 7px;text-align:center;}'
+    +'table.tabla-dias th{background:var(--bgsoft);font-weight:700;color:var(--navy);}'
+    +'.act{border:1px solid var(--line);border-radius:9px;margin-bottom:8px;overflow:hidden;}'
+    +'.act-head{display:flex;align-items:center;gap:9px;padding:8px 11px;background:#fbfbfd;border-bottom:1px solid var(--line);}'
+    +'.act-num{min-width:20px;height:20px;border-radius:5px;background:var(--navy);color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0;padding:0 4px;}'
+    +'.act-desc{font-size:11.5px;font-weight:600;color:#1f2937;flex:1;}'
+    +'.act-tag{font-size:9px;color:var(--gray);background:var(--bgsoft);border:1px solid var(--line);border-radius:5px;padding:2px 6px;flex-shrink:0;}'
+    +'.act-body{padding:8px 11px 10px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;}'
+    +'.mini .lbl{font-size:8.5px;text-transform:uppercase;color:var(--gray);font-weight:700;margin-bottom:2px;}'
+    +'.pill{display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:800;padding:2px 8px;border-radius:20px;}'
+    +'.pill.ok{background:var(--green-bg);color:var(--green);}'
+    +'.pill.reg{background:var(--amber-bg);color:var(--amber);}'
+    +'.pill.mal{background:var(--red-bg);color:var(--red);}'
+    +'.pill.neu{background:var(--bgsoft);color:var(--gray);}'
+    +'.flecha{color:var(--gray);font-size:11px;align-self:center;}'
+    +'.com-box{flex:1 1 100%;background:var(--bgsoft);border-left:3px solid var(--navy);border-radius:0 7px 7px 0;padding:6px 9px;font-size:10.5px;color:#374151;}'
+    +'.com-box.coord{border-left-color:var(--purple);background:var(--purple-bg);color:#4c1d95;}'
+    +'.com-box.med{border-left-color:var(--amber);background:var(--amber-bg);color:#92400e;}'
+    +'.com-box.como{border-left-color:#0369a1;background:#eff6ff;color:#1e3a8a;white-space:pre-wrap;}'
+    +'.com-box .tag{font-weight:800;font-size:8.5px;text-transform:uppercase;letter-spacing:.03em;display:block;margin-bottom:2px;}'
+    +'.foto-act{flex:1 1 100%;}'
+    +'.foto-act img{max-width:260px;max-height:200px;border-radius:8px;border:1px solid var(--line);object-fit:cover;}'
+    +'.grid-fotos{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;}'
+    +'.grid-fotos img{max-width:160px;max-height:140px;border-radius:8px;border:1px solid var(--line);object-fit:cover;}'
+    +'.resumen-fila{display:flex;justify-content:flex-end;gap:20px;padding:7px 11px;background:var(--bgsoft);border:1px solid var(--line);border-radius:9px;margin-bottom:4px;font-size:11px;}'
+    +'.resumen-fila b{color:var(--navy);}'
+    +'.dos-col{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:6px;}'
+    +'.campo{background:var(--bgsoft);border:1px solid var(--line);border-radius:9px;padding:8px 10px;}'
+    +'.campo.full{grid-column:span 2;}'
+    +'.campo .lbl{font-size:8.5px;text-transform:uppercase;color:var(--gray);font-weight:700;margin-bottom:2px;}'
+    +'.campo .val{font-size:11.5px;color:#1f2937;}'
+    +'.check-row{display:flex;align-items:center;gap:7px;font-size:11px;}'
+    +'.check-row .si{color:var(--green);font-weight:800;}'
+    +'.check-row .no{color:var(--red);font-weight:800;}'
+    +'.firmas{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:6px;}'
+    +'.firma{border:1px solid var(--line);border-radius:9px;padding:9px 7px;text-align:center;background:#fff;}'
+    +'.firma.ok{background:var(--green-bg);border-color:#bbf7d0;}'
+    +'.firma .linea-firma{height:38px;border-bottom:1px solid #9ca3af;margin-bottom:5px;display:flex;align-items:center;justify-content:center;}'
+    +'.firma .linea-firma img{max-height:36px;max-width:100%;object-fit:contain;}'
+    +'.firma .rol{font-size:8.5px;font-weight:800;text-transform:uppercase;color:var(--gray);letter-spacing:.02em;}'
+    +'.firma .nombre{font-size:10.5px;font-weight:800;color:#111827;margin-top:2px;}'
+    +'.firma .fecha{font-size:9px;color:var(--gray);}'
+    +'.pie{text-align:center;font-size:9.5px;color:var(--gray);margin-top:16px;border-top:1px dashed var(--line);padding-top:9px;}'
+    +'@media print{body{background:#fff;padding:0;}.barra-aviso{display:none;}.hoja{box-shadow:none;border-radius:0;padding:12px;max-width:none;}.act,.firma,.info-card,.campo{break-inside:avoid;}}'
     +'</style></head><body>'
 
-    // Botón imprimir
-    +'<div style="text-align:right;margin-bottom:8px"><button onclick="window.print()" style="padding:8px 16px;background:#1a3c5e;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:12px">🖨️ Imprimir / Guardar PDF</button></div>'
+    +'<div class="barra-aviso"><button onclick="window.print()">🖨️ Imprimir / Guardar PDF</button></div>'
 
-    // Encabezado
-    +'<table style="margin-bottom:6px"><tr>'
-    +'<td style="width:80px;text-align:center;border:1px solid #000;padding:4px"><div style="font-weight:800;font-size:9px">SAPORIS MTTO</div></td>'
-    +'<td class="titulo">Protocolo de Mantenimiento Preventivo</td>'
-    +'<td style="width:100px;border:1px solid #000;padding:4px"><div style="font-size:9px;font-weight:700">'+( proto?proto.codigo:'REG-MTT')+'</div></td>'
-    +'</tr></table>'
+    +'<div class="hoja">'
 
-    // Info del equipo
-    +'<table style="margin-bottom:6px"><tr>'
-    +'<td style="width:60px;border:1px solid #000;padding:3px;font-weight:700">Equipo:</td>'
-    +'<td style="border:1px solid #000;padding:3px">'+(proto?proto.equipo:p.linea)+'</td>'
-    +'<td style="width:120px;border:1px solid #000;padding:3px;font-weight:700">Actividad:</td>'
-    +'<td style="border:1px solid #000;padding:3px">'+(proto&&proto.equipoSecundario?proto.equipoSecundario:(p.actividad||p.componente||'—'))+'</td>'
-    +'</tr></table>'
+    +'<div class="encabezado">'
+      +'<div class="marca"><div class="logo">SM</div><div><div class="nombre">SAPORIS MTTO</div><div class="sub">Mantenimiento Industrial</div></div></div>'
+      +'<div class="titulo-doc"><div class="t1">Protocolo de Mantenimiento Preventivo</div><div class="t2">Registro de ejecución y liberación</div></div>'
+      +'<div class="codigo-doc"><div class="cod">'+( proto?proto.codigo:'REG-MTT')+'</div><div class="folio">'+id+'</div></div>'
+    +'</div>'
 
-    // Semana y responsable
-    +'<table style="margin-bottom:6px"><tr>'
-    +'<td style="width:80px;font-weight:700;border:1px solid #000;padding:3px">Semana</td>'
-    +'<td style="border:1px solid #000;padding:3px">'+p.semana+'/'+p.año+'</td>'
-    +'<td style="width:80px;font-weight:700;border:1px solid #000;padding:3px">Responsable</td>'
-    +'<td colspan="3" style="border:1px solid #000;padding:3px">'+(p.tecnicoNombre||'—')+(tecAdicNombres?' · Apoyo: '+tecAdicNombres:'')+'</td>'
-    +'</tr></table>'
+    +'<div class="grid-info">'
+      +'<div class="info-card wide"><div class="lbl">Equipo / Línea</div><div class="val">'+(proto?proto.equipo:p.linea)+'</div></div>'
+      +'<div class="info-card"><div class="lbl">Semana</div><div class="val">'+p.semana+' / '+p.año+'</div></div>'
+      +'<div class="info-card"><div class="lbl">Responsable</div><div class="val">'+(p.tecnicoNombre||'—')+'</div></div>'
+      +'<div class="info-card wide"><div class="lbl">Actividad</div><div class="val">'+(proto&&proto.equipoSecundario?proto.equipoSecundario:(p.actividad||p.componente||'—'))+'</div></div>'
+      +(tecAdicNombres?'<div class="info-card wide"><div class="lbl">Apoyo</div><div class="val">'+tecAdicNombres+'</div></div>':'')
+    +'</div>'
 
-    // Días de trabajo (fecha + horario + horas de cada día)
-    +'<div class="seccion" style="margin-bottom:0">Días de Trabajo</div>'
-    +'<table style="margin-bottom:6px">'
-    +'<tr style="background:#e8e8e8"><th>#</th><th>Fecha</th><th>Horario</th><th>Horas</th></tr>'
+    // Días de trabajo
+    +'<div class="seccion-tit"><span class="px">🗓️ Días de trabajo</span><span class="linea"></span></div>'
+    +'<table class="tabla-dias"><tr><th>#</th><th>Fecha</th><th>Horario</th><th>Horas</th></tr>'
     +diasTrabajoRows
-    +'<tr style="background:#e8e8e8"><td colspan="3" style="font-weight:700;text-align:right;font-size:10px">TOTAL HORAS</td>'
-    +'<td style="text-align:center;font-weight:800">'+totalHrsDias.toFixed(2)+' h</td></tr>'
     +'</table>'
+    +'<div class="resumen-fila">Total horas: <b>'+totalHrsDias.toFixed(2)+' h</b></div>'
 
-    // Tabla de actividades
-    +'<div class="seccion" style="margin-bottom:0">Actividades de Mantenimiento a Realizar</div>'
-    +'<table style="margin-bottom:6px">'
-    +'<tr style="background:#e8e8e8">'
-    +'<th>#</th><th>Descripción</th><th>Tipo</th>'
-    +'<th>Est. Inicial</th><th>Est. Final</th>'
-    +'<th>Comentarios</th>'
-    +'</tr>'
-    +actRows
-    +'</table>'
+    // Actividades
+    +'<div class="seccion-tit"><span class="px">📋 Actividades realizadas</span><span class="linea"></span></div>'
+    +actCards
+    +(totalActs?('<div class="resumen-fila">Total actividades: <b>'+totalActs+'</b> &nbsp; Personal máx.: <b>'+totalPersMax+'</b></div>'):'')
 
     // Reporte de actividades
-    +'<div class="seccion" style="margin-bottom:0">Reporte de Actividades</div>'
-    +'<table style="margin-bottom:6px"><tr>'
-    +'<td style="font-weight:700;width:130px">Refacciones Usadas</td><td>'+(p.refaccionesUsadas||'Ninguna')+'</td>'
-    +'<td style="font-weight:700;width:130px">Refacciones Nuevas</td><td>'+(p.refaccionesNuevas||'Ninguna')+'</td>'
-    +'</tr><tr>'
-    +'<td style="font-weight:700">Herramienta Ingresada</td><td>'+(p.herramientaIngresada||'—')+'</td>'
-    +'<td style="font-weight:700">Herramienta Salida</td><td>'+(p.herramientaSalida||'—')+'</td>'
-    +'</tr></table>'
+    +'<div class="seccion-tit"><span class="px">🧰 Reporte de actividades</span><span class="linea"></span></div>'
+    +'<div class="dos-col">'
+      +'<div class="campo"><div class="lbl">Refacciones usadas</div><div class="val">'+(p.refaccionesUsadas||'Ninguna')+'</div></div>'
+      +'<div class="campo"><div class="lbl">Refacciones nuevas solicitadas</div><div class="val">'+(p.refaccionesNuevas||'Ninguna')+'</div></div>'
+      +'<div class="campo"><div class="lbl">Herramienta ingresada</div><div class="val">'+(p.herramientaIngresada||'—')+'</div></div>'
+      +'<div class="campo"><div class="lbl">Herramienta de salida</div><div class="val">'+(p.herramientaSalida==='si'?'<span class="check-row"><span class="si">✓ Completa</span></span>':(p.herramientaSalida==='no'?'<span class="check-row"><span class="no">✗ Incompleta</span></span>':'—'))+'</div></div>'
+    +'</div>'
 
     // Limpieza
-    +'<div class="seccion" style="margin-bottom:0">Limpieza y Sanitizado</div>'
-    +'<table style="margin-bottom:6px"><tr>'
-    +'<td>Limpieza por Mantenimiento</td>'
-    +'<td style="width:30px;text-align:center;font-weight:800">'+(p.limpiezaMtto?'✓':'')+'</td><td style="width:30px">SI</td>'
-    +'<td style="width:30px;text-align:center;font-weight:800">'+(p.limpiezaMtto===false?'✓':'')+'</td><td style="width:30px">NO</td>'
-    +'<td style="font-weight:700">Grasa / Aceite grado alimenticio</td><td colspan="2">'+(p.grasaAceite||'N/A')+'</td>'
-    +'</tr><tr>'
-    +'<td>Desinfección por producción</td>'
-    +'<td style="text-align:center;font-weight:800">'+(p.desinfProduccion?'✓':'')+'</td><td>SI</td>'
-    +'<td style="text-align:center;font-weight:800">'+(p.desinfProduccion===false?'✓':'')+'</td><td>NO</td>'
-    +'<td style="font-weight:700">Nombre grasa / aceite</td><td colspan="2">'+(p.grasaAceite||'N/A')+'</td>'
-    +'</tr><tr>'
-    +'<td style="font-weight:700">Comentarios limpieza</td>'
-    +'<td colspan="7">'+(p.observacionesCierre||'')+'</td>'
-    +'</tr></table>'
+    +'<div class="seccion-tit"><span class="px">🧼 Limpieza y sanitizado</span><span class="linea"></span></div>'
+    +'<div class="dos-col">'
+      +'<div class="campo"><div class="check-row">'+(p.limpiezaMtto?'<span class="si">✓ SI</span>':(p.limpiezaMtto===false?'<span class="no">✗ NO</span>':'—'))+' Limpieza realizada por Mantenimiento</div></div>'
+      +'<div class="campo"><div class="check-row">'+(p.desinfProduccion?'<span class="si">✓ SI</span>':(p.desinfProduccion===false?'<span class="no">✗ NO</span>':'—'))+' Desinfección confirmada por Producción</div></div>'
+      +'<div class="campo"><div class="lbl">Grasa / Aceite grado alimenticio</div><div class="val">'+(p.grasaAceite||'N/A')+'</div></div>'
+      +'<div class="campo full"><div class="lbl">Comentarios limpieza</div><div class="val">'+(p.observacionesCierre||'—')+'</div></div>'
+    +'</div>'
 
     // Liberación (solo si se usó ese flujo)
     +liberacionHTML
 
     // Firmas
-    +'<div class="seccion" style="margin-bottom:0">Firmas de Autorización</div>'
-     +'<table><tr>'
-     +firmaCeldaImg('TÉCNICO MANTENIMIENTO', p.firmaImgOperador, p.firmaNombreOperador, p.firmaTsOperador)
-     +firmaCeldaImg('LÍDER ÁREA', p.firmaImgLider, p.firmaNombreLider, p.firmaTsLider)
-     +firmaCeldaImg('INSPECTOR CALIDAD', p.firmaImgCalidad, p.firmaNombreCalidad, p.firmaTsCalidad)
-     +firmaCeldaImg('COORDINADOR DE MANTENIMIENTO', p.firmaImgAdmin, p.firmaNombreAdmin, p.firmaTsAdmin)
-     +'</tr></table>'
-
-    +notaFotosGenerales
-
-    // Pie
-    +'<div style="text-align:center;font-size:9px;color:#777;margin-top:8px">'
-    +'Saporis MTTO — '+id+' — Semana '+p.semana+'/'+p.año
+    +'<div class="seccion-tit"><span class="px">✍️ Firmas de autorización</span><span class="linea"></span></div>'
+    +'<div class="firmas">'
+      +_pm3FirmaCard('Técnico', p.firmaImgOperador, p.firmaNombreOperador, p.firmaTsOperador)
+      +_pm3FirmaCard('Producción / Líder', p.firmaImgLider, p.firmaNombreLider, p.firmaTsLider)
+      +_pm3FirmaCard('Inspector Calidad', p.firmaImgCalidad, p.firmaNombreCalidad, p.firmaTsCalidad)
+      +_pm3FirmaCard('Coordinador Mtto', p.firmaImgAdmin, p.firmaNombreAdmin, p.firmaTsAdmin)
     +'</div>'
+
+    +fotosGeneralesHTML
+
+    +'<div class="pie">Saporis MTTO — '+id+' — Semana '+p.semana+'/'+p.año+' — Documento generado el '+new Date().toLocaleDateString('es-MX',{day:'2-digit',month:'2-digit',year:'numeric'})+'</div>'
+
+    +'</div>' // .hoja
     +'</body></html>';
 
-  win.document.write(html);
-  win.document.close();
+  try{
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  }catch(e){ console.error('imprimirProtocoloPM03 render error:',e); }
 }
 // ── FIN PROTOCOLO PDF ─────────────────────────────────────────────
 
@@ -25372,6 +25525,13 @@ function pm3SaveCache(pmId){
     proto.actividades.forEach(function(a){
       var com=document.getElementById('pm3-com-'+a.id);
       if(com) { if(!p.comentariosActividades) p.comentariosActividades={}; p.comentariosActividades[a.id]=com.value; }
+      // Comentario Coordinador Mtto (pedido por Jorge 2026-12-29): el cuadro
+      // solo existe en el DOM si quien tiene la sesión es admin/super, así que
+      // este "if(comCo)" ya evita que un técnico borre lo que anotó el
+      // coordinador -- nunca se toca comentariosCoordinador si el cuadro no
+      // se renderizó.
+      var comCo=document.getElementById('pm3-comcoord-'+a.id);
+      if(comCo) { if(!p.comentariosCoordinador) p.comentariosCoordinador={}; p.comentariosCoordinador[a.id]=comCo.value; }
     });
   }
   // Guardar campos generales
