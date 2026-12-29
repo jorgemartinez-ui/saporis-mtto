@@ -2779,6 +2779,12 @@ function renderPM03(){
   })();
   var misPlan = todas; // Todos los roles ven todas las PM03 de la semana
 
+  // ¿Esta semana/mes/año ya vino con la ventana cargada (default por rol, o
+  // algún "Extraer información" manual de esta sesión)? Si no, y no hay nada
+  // que mostrar, es porque nunca se pidió -- no porque de verdad esté vacío
+  // (pedido por Jorge 2026-12-29, ver _pm3ExtraerPeriodo).
+  var _pm3PeriodoFaltante = !semsUsar.some(function(s){return _pm3PeriodoDisponible(año,s);});
+
   // Set aparte SOLO para el indicador (barra "Avance Sem X" + anillos de área)
   // -- no para la lista de tarjetas de abajo, que sigue siendo `todas` tal
   // cual. Agrega las PM03 que pertenecían a esta semana/mes pero el corte
@@ -3013,7 +3019,13 @@ function renderPM03(){
     if(la!==lb) return la.localeCompare(lb);
     return (a.componente||a.actividad||'').localeCompare(b.componente||b.actividad||'');
   });
-  if(listaShow.length===0){
+  if(listaShow.length===0 && _pm3PeriodoFaltante){
+    html+='<div class="card" style="text-align:center;padding:24px 16px">'
+      +'<div style="font-size:28px;margin-bottom:8px">📥</div>'
+      +'<p style="color:var(--txt3);font-size:13px;margin-bottom:12px">Este período no se cargó de entrada (fuera de tu ventana habitual) -- puede que sí tenga información.</p>'
+      +'<button onclick="_pm3ExtraerPeriodo('+año+','+Math.min.apply(null,semsUsar)+','+Math.max.apply(null,semsUsar)+',this)" style="padding:10px 16px;border-radius:10px;border:none;background:#1a3c5e;color:#fff;font-weight:700;font-size:.85rem;cursor:pointer">📥 Extraer información de este periodo</button>'
+      +'</div>';
+  } else if(listaShow.length===0){
     html+='<div class="card"><p style="color:var(--txt3);font-size:13px">Sin actividades para este período.</p></div>';
   } else {
     var multiActivo = isAdmin && !!window._pm3MultiMode;
@@ -3088,6 +3100,146 @@ function _pm3ToggleSel(id){
 function _pm3ClaveSemana(anio,semana){
   return (anio||currentYear())*53+(semana||0);
 }
+// ── Ventana de sincronización de PM03 por rol (pedido por Jorge 2026-12-29:
+// no tiene caso bajar 10 años de historial de PM03 si el técnico solo
+// necesita ver la semana actual +/- un par de meses). Solo técnico/admin/
+// super (y un rol personalizado con permiso de 'pm03' o 'pendientes')
+// sincronizan PM03_PLAN -- se confirmó que líder/calidad/administrativo/
+// supply/operador no leen nada de PM03 en la práctica (sus únicos chequeos
+// de estadoFlujo pendiente_calidad/pendiente_produccion quedaron muertos
+// desde que se desactivó el flujo de liberación por etapas).
+function _pm3RolNecesitaSync(){
+  var r=currentUser&&currentUser.rol;
+  if(!r) return false;
+  if(r==='admin'||r==='super'||r==='tecnico') return true;
+  if(rolEsCustom(r)) return nivelPermisoRol(r,'pm03')!=='ninguno'||nivelPermisoRol(r,'pendientes')!=='ninguno';
+  return false;
+}
+// Admin/super exploran más (reportes, bulk de asignación, historial) -- se
+// les deja una ventana más amplia. Técnico y roles personalizados con
+// acceso: solo lo que de verdad necesitan ver día a día.
+function _pm3VentanaMesesPorRol(){
+  var r=currentUser&&currentUser.rol;
+  return (r==='admin'||r==='super')?6:2;
+}
+// Convierte "meses atrás/adelante de hoy" a un rango {anioDesde,semDesde,
+// anioHasta,semHasta} usando getWeekNumber -- la misma función que ya usa
+// currentWeek(), para que la numeración de semana coincida con la que trae
+// cada fila de pm03_plan.
+function _pm3VentanaRango(meses){
+  var hoy=new Date();
+  var desde=new Date(hoy.getFullYear(),hoy.getMonth(),hoy.getDate());
+  desde.setMonth(desde.getMonth()-meses);
+  var hasta=new Date(hoy.getFullYear(),hoy.getMonth(),hoy.getDate());
+  hasta.setMonth(hasta.getMonth()+meses);
+  return {anioDesde:desde.getFullYear(),semDesde:getWeekNumber(desde),anioHasta:hasta.getFullYear(),semHasta:getWeekNumber(hasta)};
+}
+// Filtro PostgREST equivalente a "anio/semana entre estos límites" -- cuando
+// la ventana cruza un cambio de año se reparte en un or=() por año.
+function _pm3FiltroVentanaQS(rango){
+  if(rango.anioDesde===rango.anioHasta){
+    return 'anio=eq.'+rango.anioDesde+'&semana=gte.'+rango.semDesde+'&semana=lte.'+rango.semHasta;
+  }
+  var partes=[];
+  for(var a=rango.anioDesde;a<=rango.anioHasta;a++){
+    if(a===rango.anioDesde) partes.push('and(anio.eq.'+a+',semana.gte.'+rango.semDesde+')');
+    else if(a===rango.anioHasta) partes.push('and(anio.eq.'+a+',semana.lte.'+rango.semHasta+')');
+    else partes.push('and(anio.eq.'+a+')');
+  }
+  return 'or=('+partes.join(',')+')';
+}
+// true si (anio,semana) cae dentro del rango de ventana ya calculado --
+// reutiliza _pm3ClaveSemana (misma comparación lineal que ya usa el tope de
+// 1 año de asignarMultiplesPM03) para no duplicar criterio de comparación.
+function _pm3DentroDeVentana(anio,semana,rango){
+  var key=_pm3ClaveSemana(anio,semana);
+  var keyDesde=_pm3ClaveSemana(rango.anioDesde,rango.semDesde);
+  var keyHasta=_pm3ClaveSemana(rango.anioHasta,rango.semHasta);
+  return key>=keyDesde&&key<=keyHasta;
+}
+// true si (anio,semana) ya vino con la ventana default de este sync, o con
+// algún "Extraer información" manual ya pedido en esta sesión.
+window._pm3VentanasExtra=window._pm3VentanasExtra||[];
+function _pm3PeriodoDisponible(anio,semana){
+  var cargada=window._pm3VentanaCargada;
+  if(cargada&&_pm3DentroDeVentana(anio,semana,cargada)) return true;
+  return window._pm3VentanasExtra.some(function(v){return _pm3DentroDeVentana(anio,semana,v);});
+}
+// Botón "📥 Extraer información de este periodo" (pedido por Jorge
+// 2026-12-29): trae de Supabase, aparte de la ventana default, solo el
+// año+semanas que se le pida -- no reemplaza nada más de PM03_PLAN, solo
+// mezcla por id lo que traiga este periodo puntual.
+// Columnas usadas tanto por _pm3ExtraerPeriodo como por el fetch dedicado de
+// "Asignar permanentemente" (ver asignarMultiplesPM03) -- mismo SELECT masivo
+// de _sincronizarPM03Plan, sin fotos/firmas-imagen (esas nunca viajan aquí).
+var _PM3_SELECT_COLS='actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,comentarios_coordinador,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,tecnicos_adicionales,unidad_id,version';
+// Mapea una fila cruda de Supabase (pm03_plan) al objeto que usa PM03_PLAN --
+// preserva fotos/firmas-imagen de `localAntes` (nunca vienen en este SELECT).
+function _pm3MapearFilaServidor(r,localAntes){
+  var jp=function(v){ try{ return v?JSON.parse(v):null; }catch(e){ return null; } };
+  return {id:r.id,version:r.version||1,linea:r.linea,componente:r.componente,actividad:r.actividad,area:r.area,
+    semana:r.semana,año:r.anio,tecnicoId:r.tecnico_id,tecnicoNombre:r.tecnico_nombre,
+    responsableAreaId:r.responsable_area_id,responsableAreaNombre:r.responsable_area_nombre,
+    estado:r.estado,fuenteExcel:r.fuente_excel,esInspeccion:r.es_inspeccion,
+    horasCierre:r.horas_cierre||0,horaInicio:r.hora_inicio,horaFin:r.hora_fin,
+    observacionesCierre:r.observaciones_cierre,cerradaTs:r.cerrada_ts,cerradaPor:r.cerrada_por,
+    generadoPor:r.generado_por,ts:r.ts,origenOT:r.origen_ot,origenPM02:r.origen_pm02,unidadId:r.unidad_id,
+    refaccionesUsadas:r.refacciones_usadas,herramientaIngresada:r.herramienta_ingresada,herramientaSalida:r.herramienta_salida,
+    grasaAceite:r.grasa_aceite,usaGrasa:(r.usa_grasa===true||r.usa_grasa===false)?r.usa_grasa:null,
+    limpiezaMtto:r.limpieza_mtto,desinfProduccion:r.desinf_produccion,
+    actividadesEstado:jp(r.actividades_estado),
+    liberadoPor:r.liberado_por,liberadoTs:r.liberado_ts,estadoCalidad:r.estado_calidad,rechazoCalidad:r.rechazo_calidad,
+    firmaTecnico:r.firma_tecnico,firmaTecnicoTs:r.firma_tecnico_ts,
+    liberadoProdPor:r.liberado_prod_por,liberadoProdTs:r.liberado_prod_ts,
+    liberadoAdminPor:r.liberado_admin_por,liberadoAdminTs:r.liberado_admin_ts,
+    firmaImgOperador:localAntes?localAntes.firmaImgOperador:null,firmaNombreOperador:r.firma_nombre_operador,firmaTsOperador:r.firma_ts_operador,
+    firmaImgLider:localAntes?localAntes.firmaImgLider:null,firmaNombreLider:r.firma_nombre_lider,firmaTsLider:r.firma_ts_lider,
+    firmaImgCalidad:localAntes?localAntes.firmaImgCalidad:null,firmaNombreCalidad:r.firma_nombre_calidad,firmaTsCalidad:r.firma_ts_calidad,
+    firmaImgAdmin:localAntes?localAntes.firmaImgAdmin:null,firmaNombreAdmin:r.firma_nombre_admin,firmaTsAdmin:r.firma_ts_admin,
+    fotos:localAntes?localAntes.fotos:undefined,
+    estadoFlujo:r.estado_flujo||'ejecucion',
+    notaReprogramacion:r.nota_reprogramacion,motivoReprogramacion:r.nota_reprogramacion,
+    reprogramadaA:r.reprogramada_a,reprogramadaPor:r.reprogramada_por,reprogramadaTs:r.reprogramada_ts,reprogramadaDe:r.reprogramada_de,
+    comentariosActividades:jp(r.comentarios_actividades),comentariosCoordinador:jp(r.comentarios_coordinador),
+    horasActividades:jp(r.horas_actividades),personasActividades:jp(r.personas_actividades),diasTrabajo:jp(r.dias_trabajo),
+    actividadesEstadoInicial:jp(r.actividades_estado_inicial),actividadesEstadoFinal:jp(r.actividades_estado_final),
+    medicionesActividades:jp(r.mediciones_actividades),
+    reporteActividades:r.reporte_actividades,refaccionesNuevas:r.refacciones_nuevas,comentarioDesinfeccion:r.comentario_desinfeccion,
+    semanasVencidas:jp(r.semanas_vencidas),motivoRecorrido:r.motivo_recorrido,
+    protocoloSnapshot:jp(r.protocolo_snapshot),firmasRequeridasOverride:jp(r.firmas_requeridas_override),
+    tecnicosAdicionales:jp(r.tecnicos_adicionales)||[],
+    _draftTs:r.draft_ts||0
+  };
+}
+// Inverso de _pm3ClaveSemana -- misma codificación (anio*53+semana), para
+// convertir de vuelta una clave a un par {anio,semana} usable en un filtro.
+function _pm3ClaveASemanaAnio(key){
+  var anio=Math.floor(key/53);
+  var semana=key-anio*53;
+  if(semana<1){ anio--; semana+=53; }
+  return {anio:anio,semana:semana};
+}
+function _pm3ExtraerPeriodo(anio,semDesde,semHasta,btn){
+  if(btn){btn.disabled=true;btn.textContent='⏳ Extrayendo…';}
+  var rango={anioDesde:anio,semDesde:semDesde,anioHasta:anio,semHasta:semHasta};
+  var qs='select='+_PM3_SELECT_COLS+'&'+_pm3FiltroVentanaQS(rango);
+  var _volverBoton=function(){ if(btn){btn.disabled=false;btn.textContent='📥 Extraer información de este periodo';} };
+  supaFetchPaginado('pm03_plan',qs,1000).then(function(rows){
+    if(!rows){ showAlert('No se pudo traer la información -- revisa tu conexión','error'); _volverBoton(); return; }
+    var porId={};
+    rows.forEach(function(r){
+      var localAntes=PM03_PLAN.find(function(p){return p.id===r.id;});
+      porId[r.id]=_pm3MapearFilaServidor(r,localAntes);
+    });
+    var idsNuevos=new Set(Object.keys(porId));
+    PM03_PLAN=PM03_PLAN.filter(function(p){return !idsNuevos.has(p.id);}).concat(Object.keys(porId).map(function(id){return porId[id];}));
+    saveDB('pm03_plan',PM03_PLAN);
+    window._pm3VentanasExtra.push(rango);
+    _pm3AplicarCortes();
+    showAlert('✅ Periodo cargado — '+rows.length+' PM03');
+    renderPM03();
+  }).catch(function(){ showAlert('No se pudo traer la información -- revisa tu conexión','error'); _volverBoton(); });
+}
 function asignarMultiplesPM03(){
   var modo=window._pm3MultiPermanente; // false | true | 'quitar'
   var esQuitar=modo==='quitar';
@@ -3119,10 +3271,69 @@ function asignarMultiplesPM03(){
   // vez de tocar de un jalón cientos de PM03 a años de distancia (esto fue lo
   // que saturó la conexión del dispositivo de Jorge el 2026-12-29 con Cocedor 1).
   // Tampoco pisa PM03 ya cerradas.
-  if(modo===true||esQuitar){
-    ids.forEach(function(id){
-      var origen=PM03_PLAN.find(function(x){return x.id===id;});
-      if(!origen) return;
+  // 2026-12-29 (segunda vuelta, pedido por Jorge): ya NO se busca solo en lo
+  // que haya en memoria -- PM03_PLAN ahora puede traer una ventana recortada
+  // (ver _pm3VentanaMesesPorRol) que no llegue a cubrir las 52 semanas hacia
+  // adelante. Antes de buscar coincidencias se trae de Supabase, en el
+  // momento, el rango exacto de año/semana que hace falta (hasta 52 semanas
+  // después de cada PM03 de origen), sin importar qué ventana tenga
+  // sincronizada esta sesión -- así esta función funciona igual de bien le
+  // falte o no algo por cargar.
+  function _pm3ContinuarAsignacion(){
+    saveDB('pm03_plan',PM03_PLAN);
+    function _terminar(){
+      showAlert((esQuitar?'Liberadas ':'Asignadas ')+afectadas.length+' PM03'+(esQuitar?'':' a '+tecNom));
+      window._pm3MultiMode=false; window._pm3MultiSel={}; window._pm3MultiPermanente=false;
+      renderPM03();
+    }
+    if(!afectadas.length){ _terminar(); return; }
+    // Fix 2026-12-29 (pedido por Jorge): antes se guardaban todas las PM03
+    // afectadas al mismo tiempo (forEach disparando todas las peticiones en
+    // paralelo) -- con una serie grande esto saturaba la conexión del
+    // dispositivo y provocaba una ráfaga de conflictos de versión más el
+    // "Sin conexión" permanente (caso Cocedor 1, 2026-12-29). Ahora se procesan
+    // una por una, en orden, esperando a que cada guardado (prefetch de firmas +
+    // savePM03Supa) termine antes de empezar el siguiente.
+    var _pm3Idx=0;
+    function _pm3GuardarSiguiente(){
+      if(_pm3Idx>=afectadas.length){ _terminar(); return; }
+      var p=afectadas[_pm3Idx];
+      _pm3Idx++;
+      function _guardarEsta(){
+        Promise.resolve(savePM03Supa(p)).then(function(){ _pm3GuardarSiguiente(); });
+      }
+      if(_pm3ImgsFetched[p.id]){ _guardarEsta(); }
+      else{ _pm3FetchFirmasPM03(p.id,function(){ _guardarEsta(); }); }
+    }
+    _pm3GuardarSiguiente();
+  }
+  if(modo!==true&&!esQuitar){ _pm3ContinuarAsignacion(); return; }
+  var _origenesValidos=ids.map(function(id){return PM03_PLAN.find(function(x){return x.id===id;});}).filter(Boolean);
+  if(!_origenesValidos.length){ _pm3ContinuarAsignacion(); return; }
+  // Rango que encierra TODAS las PM03 de origen seleccionadas (desde la más
+  // antigua hasta 52 semanas después de la más reciente).
+  var _keyMin=Math.min.apply(null,_origenesValidos.map(function(o){return _pm3ClaveSemana(o.año||o.anio,o.semana);}));
+  var _keyMax=Math.max.apply(null,_origenesValidos.map(function(o){return _pm3ClaveSemana(o.año||o.anio,o.semana)+52;}));
+  var _semIni=_pm3ClaveASemanaAnio(_keyMin), _semFin=_pm3ClaveASemanaAnio(_keyMax);
+  var _rangoBusqueda={anioDesde:_semIni.anio,semDesde:_semIni.semana,anioHasta:_semFin.anio,semHasta:_semFin.semana};
+  var _qsBusqueda='select='+_PM3_SELECT_COLS+'&'+_pm3FiltroVentanaQS(_rangoBusqueda);
+  supaFetchPaginado('pm03_plan',_qsBusqueda,1000).then(function(rowsServidor){
+    if(!rowsServidor){
+      showAlert('No se pudo verificar contra el servidor -- intenta de nuevo con mejor señal','error');
+      return;
+    }
+    // Mezclar lo traído con PM03_PLAN (igual que _pm3ExtraerPeriodo): agrega lo
+    // que falte, refresca lo que ya estaba, sin tocar nada fuera de este rango.
+    var porId={};
+    rowsServidor.forEach(function(r){
+      var localAntes=PM03_PLAN.find(function(p){return p.id===r.id;});
+      porId[r.id]=_pm3MapearFilaServidor(r,localAntes);
+    });
+    var idsFrescos=new Set(Object.keys(porId));
+    PM03_PLAN=PM03_PLAN.filter(function(p){return !idsFrescos.has(p.id);}).concat(Object.keys(porId).map(function(id){return porId[id];}));
+    window._pm3VentanasExtra.push(_rangoBusqueda);
+    _origenesValidos.forEach(function(origenViejo){
+      var origen=PM03_PLAN.find(function(x){return x.id===origenViejo.id;})||origenViejo;
       var nLinea=_normTxtAct(origen.linea), nComp=_normTxtAct(origen.componente), nAct=_normTxtAct(origen.actividad);
       var keyDesde=_pm3ClaveSemana(origen.año||origen.anio,origen.semana);
       var keyLimite=keyDesde+52;
@@ -3136,33 +3347,10 @@ function asignarMultiplesPM03(){
         p.tecnicoId=tecId;p.tecnicoNombre=tecNom;afectadas.push(p);
       });
     });
-  }
-  saveDB('pm03_plan',PM03_PLAN);
-  function _terminar(){
-    showAlert((esQuitar?'Liberadas ':'Asignadas ')+afectadas.length+' PM03'+(esQuitar?'':' a '+tecNom));
-    window._pm3MultiMode=false; window._pm3MultiSel={}; window._pm3MultiPermanente=false;
-    renderPM03();
-  }
-  if(!afectadas.length){ _terminar(); return; }
-  // Fix 2026-12-29 (pedido por Jorge): antes se guardaban todas las PM03
-  // afectadas al mismo tiempo (forEach disparando todas las peticiones en
-  // paralelo) -- con una serie grande esto saturaba la conexión del
-  // dispositivo y provocaba una ráfaga de conflictos de versión más el
-  // "Sin conexión" permanente (caso Cocedor 1, 2026-12-29). Ahora se procesan
-  // una por una, en orden, esperando a que cada guardado (prefetch de firmas +
-  // savePM03Supa) termine antes de empezar el siguiente.
-  var _pm3Idx=0;
-  function _pm3GuardarSiguiente(){
-    if(_pm3Idx>=afectadas.length){ _terminar(); return; }
-    var p=afectadas[_pm3Idx];
-    _pm3Idx++;
-    function _guardarEsta(){
-      Promise.resolve(savePM03Supa(p)).then(function(){ _pm3GuardarSiguiente(); });
-    }
-    if(_pm3ImgsFetched[p.id]){ _guardarEsta(); }
-    else{ _pm3FetchFirmasPM03(p.id,function(){ _guardarEsta(); }); }
-  }
-  _pm3GuardarSiguiente();
+    _pm3ContinuarAsignacion();
+  }).catch(function(){
+    showAlert('No se pudo verificar contra el servidor -- intenta de nuevo con mejor señal','error');
+  });
 }
 var _pm3ImgsFetched={};
 function showDetallePM03(id){
@@ -5591,9 +5779,34 @@ function guardarEdicionUsuario(uid){
   var nuevaPass=document.getElementById('eu-pass-nueva').value.trim();
   if(nuevaPass) u.password=nuevaPass;
   saveDB('users',USERS);
-  supaUpsert('usuarios',{id:u.id,username:u.username,nombre:u.nombre,password_hash:u.password,rol:u.rol,activo:u.activo!==false,email:u.email||null}).catch(function(){});
+  var _payloadEdicionUsuario={id:u.id,username:u.username,nombre:u.nombre,password_hash:u.password,rol:u.rol,activo:u.activo!==false,email:u.email||null};
+  // 2026-12-29 (pedido por Jorge, caso Marco): antes esto nunca revisaba si el
+  // guardado en Supabase de verdad se confirmó -- un intento rechazado por el
+  // servidor (ej. sesión degradada a la llave pública en ese momento y el RLS
+  // lo bloqueó, sin tirar ninguna excepción, solo responde null) igual
+  // mostraba "✅ Usuario actualizado", y el otro dispositivo (Marco) seguía
+  // viendo la contraseña anterior sin ningún aviso de que algo había fallado.
+  // Ahora se revisa el resultado real y, si falla, se reintenta una vez
+  // (mismo criterio que ya usa agregarUsuario) y se avisa honestamente si ni
+  // así se pudo.
+  supaUpsert('usuarios',_payloadEdicionUsuario).then(function(r){
+    if(r!==null){
+      showAlert('✅ Usuario actualizado');
+    } else {
+      showAlert('⚠️ Se guardó en este dispositivo pero no se pudo confirmar en el servidor -- reintentando…','error');
+      setTimeout(function(){
+        supaUpsert('usuarios',_payloadEdicionUsuario).then(function(r2){
+          if(r2!==null) showAlert('✅ Usuario actualizado (confirmado en el servidor)');
+          else showAlert('❌ No se pudo guardar en el servidor -- revisa tu conexión e inténtalo de nuevo.','error');
+        }).catch(function(){
+          showAlert('❌ No se pudo guardar en el servidor -- revisa tu conexión e inténtalo de nuevo.','error');
+        });
+      },2000);
+    }
+  }).catch(function(){
+    showAlert('⚠️ Se guardó en este dispositivo pero no se pudo confirmar en el servidor -- revisa tu conexión.','error');
+  });
   var m=document.getElementById('modal-usuario');if(m)m.remove();
-  showAlert('✅ Usuario actualizado');
   renderAdminUs(document.getElementById('admin-content'));
 }
 function agregarUsuario(){
@@ -7002,6 +7215,14 @@ function renderMisOrdenes(){
   // ya usado en PM03) -- se limpia también el bloque de filtros para que no
   // se vea a medias junto al aviso.
   if(mostrarEstadoCargaSiAplica(lDiv,'ordenes')){ if(fDiv) fDiv.innerHTML=''; return; }
+  // Bug reportado por Jorge 2026-12-29: esta pantalla también muestra PM03
+  // (para los roles que sí las usan aquí -- ver _pm3RolNecesitaSync), pero
+  // antes solo esperaba a que terminara 'ordenes' -- si 'pm03' tardaba más
+  // (tabla más pesada), se veían primero las PM02 y las PM03 aparecían solas
+  // ~30s después, sin ningún aviso de que todavía faltaba algo por cargar.
+  // Ahora también espera 'pm03' cuando el rol actual sí depende de esos datos
+  // aquí abajo.
+  if(_pm3RolNecesitaSync() && mostrarEstadoCargaSiAplica(lDiv,'pm03')){ if(fDiv) fDiv.innerHTML=''; return; }
   const r=currentUser.rol;
   // Super: ve todos los PM03 pendientes en cualquier flujo
   if(r==='super'){
@@ -7515,7 +7736,12 @@ function _ordenIdsBorrados(ids){
     }).catch(function(){ fallo=true; });
   })).then(function(){ return fallo?null:encontrados; });
 }
-function supaFetchPaginado(t,paramsBase,tamBloque){
+// onProgreso (opcional, pedido por Jorge 2026-12-29): se llama después de
+// cada bloque con el total de registros bajados hasta ahora, para poder
+// pintar algo que avance de verdad mientras carga en vez de un mensaje fijo
+// ("Cargando..."). 100% opcional y aditivo -- nadie más lo manda, así que
+// ninguna otra pantalla cambia de comportamiento.
+function supaFetchPaginado(t,paramsBase,tamBloque,onProgreso){
   tamBloque=tamBloque||1000;
   var acumulado=[];
   function siguienteBloque(offset){
@@ -7523,6 +7749,7 @@ function supaFetchPaginado(t,paramsBase,tamBloque){
     return supaFetch(t,'GET',null,p).then(function(rows){
       if(rows===null) return null;
       acumulado=acumulado.concat(rows);
+      if(onProgreso) try{ onProgreso(acumulado.length); }catch(e){}
       if(rows.length<tamBloque) return acumulado;
       return siguienteBloque(offset+tamBloque);
     });
@@ -16431,9 +16658,34 @@ function mostrarEstadoCargaSiAplica(cont,clave){
       +'</div>';
     return true;
   }
+  // Barra de avance (pedido por Jorge 2026-12-29): no es un % real -- se
+  // haría más complicado de lo que vale (habría que pedirle a Supabase el
+  // total antes de empezar) -- pero sí se ve avanzar y además muestra cuántos
+  // registros ya trajo, para que quede claro que SÍ está haciendo algo y no
+  // que la app está trabada. Ver supaFetchPaginado/_pm3ActualizarProgreso.
   cont.innerHTML='<div class="card" style="text-align:center;padding:36px 16px;color:#6b7280">'
-    +'<div style="font-size:28px;margin-bottom:10px">⏳</div>Cargando información…</div>';
+    +'<div style="font-size:28px;margin-bottom:10px">⏳</div>'
+    +'<div>Cargando información…</div>'
+    +'<div style="margin:14px auto 4px;max-width:220px;height:6px;background:#e5e7eb;border-radius:4px;overflow:hidden">'
+    +'<div style="width:40%;height:100%;background:#1a3c5e;border-radius:4px;animation:pm3BarraAvance 1.2s ease-in-out infinite"></div>'
+    +'</div>'
+    +'<div id="sync-progreso-'+clave+'" style="font-size:11px;color:#9ca3af;margin-top:4px"></div>'
+    +'</div>';
   return true;
+}
+// CSS de la animación de la barra de avance -- se inyecta una sola vez.
+(function(){
+  var s=document.createElement('style');
+  s.textContent='@keyframes pm3BarraAvance{0%{margin-left:-40%}50%{margin-left:60%}100%{margin-left:-40%}}';
+  document.head.appendChild(s);
+})();
+// Actualiza en vivo el contador de registros de la barra de arriba, sin
+// volver a pintar toda la pantalla (sería carísimo hacerlo por cada bloque de
+// 1000 filas que llega). Si la pantalla de "Cargando…" ya no está en el DOM
+// (el usuario cambió de pantalla, o ya terminó de cargar), no hace nada.
+function _pm3ActualizarProgreso(clave,cargados){
+  var el=document.getElementById('sync-progreso-'+clave);
+  if(el) el.textContent=cargados+' registros…';
 }
 // A petición de Jorge: si de plano no hay forma de conectar, que la app no se
 // quede bloqueada -- sigue funcionando con los últimos datos guardados en el
@@ -16954,7 +17206,15 @@ function syncSupabase(){
   }
   _sincronizarOrdenes();
   function _sincronizarPM03Plan(){
-  supaFetchPaginado('pm03_plan','order=semana.asc&select=actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,comentarios_coordinador,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,unidad_id,version',1000).then(function(rows){
+  // Ventana por rol (pedido por Jorge 2026-12-29): técnico/rol personalizado
+  // +/-2 meses, admin/super +/-6 meses -- ver _pm3RolNecesitaSync/
+  // _pm3VentanaMesesPorRol. Lo que quede fuera de esta ventana y ya estuviera
+  // guardado localmente (de un resync anterior con otra ventana, o de un
+  // "Extraer información" manual) NO se pierde -- se conserva más abajo tal
+  // cual, sin volver a preguntarle nada al servidor por esas semanas.
+  var _pm3Ventana=_pm3VentanaRango(_pm3VentanaMesesPorRol());
+  var _pm3ParamsBase='order=semana.asc&select=actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,comentarios_coordinador,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,unidad_id,version&'+_pm3FiltroVentanaQS(_pm3Ventana);
+  supaFetchPaginado('pm03_plan',_pm3ParamsBase,1000,function(cargados){_pm3ActualizarProgreso('pm03',cargados);}).then(function(rows){
     // 2026-12-23: antes solo "rows null/undefined" contaba como falla -- una
     // respuesta 200 con lista vacía (ej. un hipo de permisos/RLS que no tira
     // error pero tampoco deja ver nada) se tomaba como "ya cargó bien y no hay
@@ -16972,7 +17232,17 @@ function syncSupabase(){
     // de alta una actividad -- que no lograra sincronizar se borraba sola en
     // el siguiente resync, sin avisar. Mismo mecanismo que ya usa 'ordenes'.
     var pm03SyncedIds=new Set(rows.map(function(r){return r.id;}));
-    var localSoloPM03Todas=localPM03.filter(function(l){return !pm03SyncedIds.has(l.id);});
+    // Con ventana: lo que falte en `rows` puede ser simplemente "fuera de la
+    // ventana pedida esta vez" (no se le preguntó al servidor por esas
+    // semanas), no necesariamente "sin sincronizar/borrado". Solo lo que cae
+    // DENTRO de la ventana pasa por el chequeo de pendiente-de-subir/borradas;
+    // lo de fuera se conserva tal cual más abajo (_pm3LocalFueraVentana).
+    var _pm3LocalFueraVentana=localPM03.filter(function(l){
+      return !pm03SyncedIds.has(l.id) && !_pm3DentroDeVentana(l.año||l.anio,l.semana,_pm3Ventana);
+    });
+    var localSoloPM03Todas=localPM03.filter(function(l){
+      return !pm03SyncedIds.has(l.id) && _pm3DentroDeVentana(l.año||l.anio,l.semana,_pm3Ventana);
+    });
     // Fix 2026-11-23: una PM03 borrada en Supabase (desde la app en otro dispositivo o
     // por SQL) desaparece del servidor, y un dispositivo que aún la tenía la trataba como
     // "pendiente de guardar" y la volvía a subir (revivía). El trigger de la tabla
@@ -17164,6 +17434,11 @@ function syncSupabase(){
         _draftTs:r.draft_ts||(local?local._draftTs:0)
       };
     }).concat(localSoloPM03);
+    // Reincorporar tal cual lo que quedó fuera de la ventana pedida (de un
+    // resync anterior con otra ventana, o de un "Extraer información" manual)
+    // -- no se tocó ni se volvió a preguntar por ello, así que se conserva
+    // exactamente como estaba guardado.
+    PM03_PLAN=PM03_PLAN.concat(_pm3LocalFueraVentana);
     // Mismo cuidado que en 'ordenes' (ver _sincronizarOrdenes): releer
     // localStorage justo antes de guardar, para no borrar una PM03 que otra
     // pestaña/sesión de este mismo dispositivo haya guardado localmente
@@ -17201,6 +17476,11 @@ function syncSupabase(){
     });
     saveDB('pm03_plan',PM03_PLAN);
     _pm3AplicarCortes();
+    // Guardar qué ventana default quedó cargada esta vez -- usado por el
+    // botón "Extraer información" (ver _pm3PeriodoDisponible/renderPM03) para
+    // saber si lo que el usuario está pidiendo ya vino con este sync o hay
+    // que ir por él aparte.
+    window._pm3VentanaCargada=_pm3Ventana;
     // Marcar éxito ANTES de volver a pintar la pantalla -- si no, renderPM03()
     // se ejecuta mientras SYNC_ESTADO.pm03 todavía dice "cargando" y se queda
     // pintado el mensaje de "Cargando…" para siempre aunque los datos ya
@@ -17278,7 +17558,12 @@ function syncSupabase(){
     });
   }).catch(function(){_syncPantallaFallo('pm03',_sincronizarPM03Plan);});
   }
-  _sincronizarPM03Plan();
+  // Roles sin nada que ver con PM03 (líder/calidad/administrativo/supply/
+  // operador, o un rol personalizado sin permiso de 'pm03'/'pendientes'):
+  // no se descarga nada -- se marca 'ok' de una vez para que ninguna pantalla
+  // que use la clave 'pm03' se quede esperando para siempre.
+  if(_pm3RolNecesitaSync()) _sincronizarPM03Plan();
+  else { window._pm3VentanaCargada={anioDesde:currentYear(),semDesde:1,anioHasta:currentYear(),semHasta:0}; _syncPantallaExito('pm03'); }
   supaFetch('refacciones','GET',null,'order=codigo.asc').then(function(rows){if(rows&&rows.length){REFACCIONES=rows;saveDB('refacciones',REFACCIONES);}}).catch(function(){});
   supaFetch('mtbf_data','GET',null,'order=anio.desc,semana.desc').then(function(rows){if(rows&&rows.length){MTBF_DATA=rows;saveDB('mtbf_data',MTBF_DATA);}}).catch(function(){});
   supaFetch('gasto_data','GET',null,'order=anio.asc,semana.asc').then(function(rows){if(rows&&rows.length){GASTO_DATA=rows;saveDB('gasto_data',GASTO_DATA);}}).catch(function(){});
