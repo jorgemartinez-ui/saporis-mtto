@@ -24811,6 +24811,24 @@ function _renderImprimirProtocoloPM03(id,win){
       +'<div class="fecha">'+(fecha||'Firma y Nombre')+'</div>'
       +'</div>';
   }
+  // Firmas — solo se incluye el recuadro de un rol si ese protocolo/PM03
+  // realmente lo requiere (pm3FirmasRequeridas, ya resuelto por
+  // _pm3ProtocoloEfectivo incluyendo overrides por PM03). Pedido por Jorge
+  // 2026-12-29: antes siempre salían los 4 recuadros aunque un rol no fuera
+  // requerido, lo que parecía "no se firmó" cuando en realidad nunca hacía falta.
+  var _pm3FirmaCfg={
+    operador:{titulo:'Técnico', img:p.firmaImgOperador, nom:p.firmaNombreOperador, ts:p.firmaTsOperador},
+    lider:{titulo:'Producción / Líder', img:p.firmaImgLider, nom:p.firmaNombreLider, ts:p.firmaTsLider},
+    calidad:{titulo:'Inspector Calidad', img:p.firmaImgCalidad, nom:p.firmaNombreCalidad, ts:p.firmaTsCalidad},
+    admin:{titulo:'Coordinador Mtto', img:p.firmaImgAdmin, nom:p.firmaNombreAdmin, ts:p.firmaTsAdmin}
+  };
+  var _pm3RolesReq=pm3FirmasRequeridas(proto).map(function(k){return String(k).toLowerCase();});
+  var firmasHTML=['operador','lider','calidad','admin'].filter(function(k){
+    return _pm3RolesReq.indexOf(k)>=0;
+  }).map(function(k){
+    var c=_pm3FirmaCfg[k];
+    return _pm3FirmaCard(c.titulo,c.img,c.nom,c.ts);
+  }).join('');
 
   var html = '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">'
     +'<title>'+( proto?proto.codigo:'REG-MTT')+' — '+p.linea+'</title>'
@@ -24875,7 +24893,7 @@ function _renderImprimirProtocoloPM03(id,win){
     +'.check-row{display:flex;align-items:center;gap:7px;font-size:11px;}'
     +'.check-row .si{color:var(--green);font-weight:800;}'
     +'.check-row .no{color:var(--red);font-weight:800;}'
-    +'.firmas{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:6px;}'
+    +'.firmas{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:9px;margin-top:6px;}'
     +'.firma{border:1px solid var(--line);border-radius:9px;padding:9px 7px;text-align:center;background:#fff;}'
     +'.firma.ok{background:var(--green-bg);border-color:#bbf7d0;}'
     +'.firma .linea-firma{height:38px;border-bottom:1px solid #9ca3af;margin-bottom:5px;display:flex;align-items:center;justify-content:center;}'
@@ -24941,10 +24959,7 @@ function _renderImprimirProtocoloPM03(id,win){
     // Firmas
     +'<div class="seccion-tit"><span class="px">✍️ Firmas de autorización</span><span class="linea"></span></div>'
     +'<div class="firmas">'
-      +_pm3FirmaCard('Técnico', p.firmaImgOperador, p.firmaNombreOperador, p.firmaTsOperador)
-      +_pm3FirmaCard('Producción / Líder', p.firmaImgLider, p.firmaNombreLider, p.firmaTsLider)
-      +_pm3FirmaCard('Inspector Calidad', p.firmaImgCalidad, p.firmaNombreCalidad, p.firmaTsCalidad)
-      +_pm3FirmaCard('Coordinador Mtto', p.firmaImgAdmin, p.firmaNombreAdmin, p.firmaTsAdmin)
+      +firmasHTML
     +'</div>'
 
     +fotosGeneralesHTML
