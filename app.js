@@ -35409,16 +35409,20 @@ function renderResumenTecnicosOT(){
     window._rtFecha = filtFecha;
   }
 
-  // Calcular rango con corte a las 9:00am -- SOLO para este reporte (a
-  // petición de Jorge 2026-12-23): su junta con técnicos es a las 9am y
-  // algunos todavía cargan pendientes del día anterior entre 6:30 y 9. El
-  // corte de 6:30am que usa el resto de la app (fechaLocal, PM03 por
-  // Reprogramar, DOR, checklists, etc.) NO se toca -- este rango es propio
-  // de renderResumenTecnicosOT, nada más.
+  // Calcular rango con corte a las 6:30am -- igual que el resto de la app
+  // (fechaLocal, PM03 por Reprogramar, DOR, checklists, etc.). Antes este
+  // reporte usaba un corte especial de 9:00am (a petición de Jorge
+  // 2026-12-23, por su junta con técnicos a esa hora), pero eso hacía que
+  // un trabajo cerrado HOY entre 6:30 y 9:00 se contara como de AYER aunque
+  // en realidad fuera de hoy. Se revierte a 6:30 (2026-12-30) -- lo que el
+  // técnico cierra entre 6:30 y 9:00 con "Fecha del trabajo" puesta en el
+  // día anterior sigue contando para ese día anterior (ver más abajo, usa
+  // o.fechaTrabajo/o.ts cuando el técnico capturó una fecha distinta a la
+  // de cierre real).
   var tsDesde, tsHasta;
   if(filtFecha){
-    // Día seleccionado: desde filtFecha 09:00 hasta filtFecha+1 09:00
-    var d = new Date(filtFecha + 'T09:00:00');
+    // Día seleccionado: desde filtFecha 06:30 hasta filtFecha+1 06:30
+    var d = new Date(filtFecha + 'T06:30:00');
     tsDesde = d.getTime();
     tsHasta = tsDesde + 86400000; // +24h
   } else if(filtSem){
@@ -35431,15 +35435,15 @@ function renderResumenTecnicosOT(){
     var dayOfWeek = jan4.getDay() || 7;
     var lunessem1 = new Date(jan4.getTime() - (dayOfWeek-1)*86400000);
     var lunesSem = new Date(lunessem1.getTime() + (sem-1)*7*86400000);
-    lunesSem.setHours(9,0,0,0);
+    lunesSem.setHours(6,30,0,0);
     tsDesde = lunesSem.getTime();
     tsHasta = tsDesde + 7*86400000;
   }
 
-  // Fechas de "día laboral" (según fechaLocal, que sigue usando su propio corte de
-  // 6:30am sin cambios) cubiertas por el período de ESTE reporte (ahora 9am—9am) --
-  // para repartir por día real las horas de trabajos de varios días (PM02/PM03) y el
-  // tiempo de checklists / registro de agua, en vez de cargarlas todas al día de cierre.
+  // Fechas de "día laboral" (según fechaLocal, con su mismo corte de 6:30am)
+  // cubiertas por el período de este reporte -- para repartir por día real
+  // las horas de trabajos de varios días (PM02/PM03) y el tiempo de
+  // checklists / registro de agua, en vez de cargarlas todas al día de cierre.
   var fechasPeriodo = [];
   if(filtFecha){
     fechasPeriodo = [filtFecha];
@@ -35447,12 +35451,23 @@ function renderResumenTecnicosOT(){
     for(var _fi=0; _fi<7; _fi++) fechasPeriodo.push(fechaLocal(tsDesde + _fi*86400000));
   }
 
-  // Filtrar OTs cerradas en el período usando cerradaTs
+  // Filtrar OTs cerradas en el período. Preferir la fecha que el técnico diga
+  // que es "la del trabajo" sobre la de cierre real, cuando exista, para que lo
+  // cerrado entre 6:30-9:00 con fecha de ayer cuente en ayer y no en hoy:
+  //  1) o.fechaTrabajo -- capturado en "✅ Resuelta al Momento"/"⏱️ Tiempo
+  //     Invertido" (confirmarResolucion→guardarOT), respeta el picker de hasta
+  //     7 días atrás.
+  //  2) o.ts cuando es "⚡ Resuelta Temporalmente" (esResueltaTemporal) --
+  //     ese flujo no guarda fechaTrabajo aparte, pero sí deja la fecha elegida
+  //     en ts (ver guardarRessueltaTemporalmente/guardarAtencionTemporal).
+  //  3) cerradaTs (o ts) como antes, para todo lo demás (closes sin picker,
+  //     PM03 vía firma, etc.) -- sin cambio de comportamiento ahí.
   var base = ORDENES.filter(function(o){
     if(o.estado !== 'cerrada') return false;
     if(o.fuenteBitacora) return false;
-    // Usar cerradaTs como timestamp de cierre
-    var tsCierre = o.cerradaTs || o.ts || 0;
+    var tsCierre = o.fechaTrabajo ? new Date(o.fechaTrabajo+'T12:00:00').getTime()
+      : (o.esResueltaTemporal && o.ts) ? o.ts
+      : (o.cerradaTs || o.ts || 0);
     if(!tsCierre) return false;
     return tsCierre >= tsDesde && tsCierre < tsHasta;
   });
@@ -35673,7 +35688,7 @@ function renderResumenTecnicosOT(){
   var tottot=rows.reduce(function(a,r){return a+r.total;},0);
   var tothrs=rows.reduce(function(a,r){return a+parseFloat(r.horas);},0).toFixed(1);
 
-  var periodoLabel = filtFecha ? filtFecha + ' (9:00am — 9:00am)'
+  var periodoLabel = filtFecha ? filtFecha
     : 'Sem '+filtSem+' / '+filtAño;
 
   cont.innerHTML = '<div style="background:#fff;border-radius:12px;border:1px solid #e5e7eb;padding:14px">'
