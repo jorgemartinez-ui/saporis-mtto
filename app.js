@@ -5668,6 +5668,11 @@ function renderAdminUs(cont){
         +'</select></div>'
       +'<button type="button" class="btn btn-primary" onclick="agregarUsuario()">➕ Agregar</button>'
     +'</div>'
+    +'<div class="card mt12"><div class="card-title mb8">🔍 Revisar sincronización de accesos</div>'
+      +'<div style="font-size:12px;color:#6b7280;margin-bottom:8px">Revisa a todos los usuarios activos y te dice quién tiene su acceso real de Supabase desincronizado -- el mismo problema silencioso que tuvo Marco.</div>'
+      +'<button type="button" class="btn" style="background:#1a3c5e;color:#fff" onclick="verAuditoriaAccesos()">🔍 Revisar ahora</button>'
+      +'<div id="auditoria-accesos-cont" style="margin-top:10px"></div>'
+    +'</div>'
     +(currentUser&&currentUser.rol==='super'?(
     '<div class="card mt12" style="border:2px solid #b91c1c"><div class="card-title mb8" style="color:#b91c1c">🔴 Zona de riesgo</div>'
       +'<div style="font-size:12px;color:#6b7280;margin-bottom:8px">Cierra la sesión de TODOS los usuarios conectados. A cada uno le aparece un aviso de 10 min para guardar su trabajo antes de salir.</div>'
@@ -5700,6 +5705,44 @@ function verLogSesiones(){
     }).join('');
     cont.innerHTML='<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Usuario</th><th>Rol</th><th>Fecha/Hora</th><th>Dispositivo</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div>';
   }).catch(function(){cont.innerHTML='<div style="font-size:12px;color:#b91c1c">Error al cargar.</div>';});
+}
+
+// Revisa a TODOS los usuarios activos con correo y contraseña guardados:
+// prueba el acceso real de cada uno contra Supabase Auth (sin guardar ni
+// mostrar ninguna contraseña, solo se prueba y se descarta) para encontrar a
+// quién se le haya quedado el acceso real desincronizado, igual que le pasó
+// a Marco Díaz (2026-12-30) en silencio. Usa el modo "audit" de la misma
+// Edge Function admin-set-password -- ver admin-set-password/index.ts.
+function verAuditoriaAccesos(){
+  var cont=document.getElementById('auditoria-accesos-cont');
+  if(!cont) return;
+  if(!supaSession||!supaSession.access_token){
+    cont.innerHTML='<div style="font-size:12px;color:#b91c1c">No hay sesión real propia en este momento -- vuelve a iniciar sesión e inténtalo de nuevo.</div>';
+    return;
+  }
+  cont.innerHTML='<div style="font-size:12px;color:#6b7280">🔄 Revisando a todos, puede tardar unos segundos…</div>';
+  fetch(SUPA_URL+'/functions/v1/admin-set-password',{
+    method:'POST',
+    headers:{'Authorization':'Bearer '+supaSession.access_token,'apikey':SUPA_KEY,'Content-Type':'application/json'},
+    body:JSON.stringify({action:'audit'})
+  }).then(function(r){
+    return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok,body:j};});
+  }).then(function(res){
+    if(!res.ok||!res.body||!res.body.resultados){
+      cont.innerHTML='<div style="font-size:12px;color:#b91c1c">No se pudo revisar: '+(res.body&&res.body.error||'error desconocido')+'</div>';
+      return;
+    }
+    var etiquetas={ok:'✅ Bien',desincronizado:'❌ Desincronizado -- necesita "Sincronizar acceso real"',sin_correo:'⚠️ Sin correo capturado',sin_password:'⚠️ Sin contraseña guardada'};
+    var filasHtml=res.body.resultados.map(function(r){
+      var etq=etiquetas[r.estado]||('⚠️ '+r.estado);
+      return '<tr><td style="padding:4px 6px;font-size:12px">'+r.nombre+'</td><td style="padding:4px 6px;font-size:12px">'+etq+'</td></tr>';
+    }).join('');
+    var malos=res.body.resultados.filter(function(r){return r.estado==='desincronizado';}).length;
+    cont.innerHTML='<div style="font-size:12px;color:'+(malos>0?'#b91c1c':'#047857')+';font-weight:700;margin-bottom:6px">'+(malos>0?('⚠️ '+malos+' con acceso real desincronizado'):'✅ Todos con acceso real sincronizado')+'</div>'
+      +'<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Usuario</th><th>Estado</th></tr></thead><tbody>'+filasHtml+'</tbody></table></div>';
+  }).catch(function(e){
+    cont.innerHTML='<div style="font-size:12px;color:#b91c1c">Error de red: '+e.message+'</div>';
+  });
 }
 
 function verDetalleUsuario(uid){
