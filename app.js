@@ -5720,6 +5720,10 @@ function verDetalleUsuario(uid){
     +'<input type="text" id="eu-user" class="form-control" value="'+u.username+'" style="padding:10px"></div>'
     +'<div><label style="font-size:.75rem;font-weight:700;color:#374151;display:block;margin-bottom:3px">Nueva contraseña</label>'
     +'<input type="text" id="eu-pass-nueva" class="form-control" placeholder="Dejar vacío para no cambiar" style="padding:10px"></div>'
+    +'<div style="grid-column:1/-1">'
+      +'<button type="button" onclick="_sincronizarAccesoRealUsuario(\''+uid+'\')" style="width:100%;padding:8px;background:#eff6ff;color:#1a3c5e;border:1px dashed #93c5fd;border-radius:9px;font-size:.78rem;font-weight:700;cursor:pointer">🔄 Sincronizar acceso real (sin cambiar la contraseña)</button>'
+      +'<div style="font-size:10px;color:#9ca3af;margin-top:3px">Usa esto si esta persona ya tiene la contraseña correcta en el login pero sus pantallas de datos le salen vacías o "Sin conexión" -- vuelve a emparejar su acceso real con la contraseña que YA tiene guardada, sin necesidad de cambiársela.</div>'
+    +'</div>'
     +'<div style="grid-column:1/-1"><label style="font-size:.75rem;font-weight:700;color:#374151;display:block;margin-bottom:3px">Correo</label>'
     +'<input type="email" id="eu-email" class="form-control" value="'+(u.email||'')+'" placeholder="correo@ejemplo.com" style="padding:10px"></div>'
     +'<div style="grid-column:1/-1"><label style="font-size:.75rem;font-weight:700;color:#374151;display:block;margin-bottom:3px">Rol</label>'
@@ -5745,6 +5749,24 @@ function verDetalleUsuario(uid){
     +'<button onclick="guardarEdicionUsuario(\'' + uid + '\')" style="flex:2;padding:13px;background:#1a3c5e;color:#fff;border:none;border-radius:11px;font-weight:700;cursor:pointer">💾 Guardar cambios</button>'
     +'</div></div>';
   document.body.appendChild(modal);
+}
+
+// Re-sincroniza el acceso real de Supabase Auth de un usuario usando la
+// contraseña que YA tiene guardada en la tabla 'usuarios' -- sin pedirla ni
+// cambiarla. Pensado para el caso en que a alguien ya se le cambió la
+// contraseña antes (con el guardado viejo, que no sincronizaba) y se quedó
+// con el acceso real roto: esto lo empareja sin necesidad de tocarle la
+// contraseña de nuevo (caso Marco Díaz, 2026-12-30).
+function _sincronizarAccesoRealUsuario(uid){
+  var u=USERS.find(function(x){return x.id===uid;});
+  if(!u) return;
+  if(!u.email){showAlert('Este usuario no tiene correo capturado -- agrégalo primero y guarda, luego vuelve a intentar.','error');return;}
+  if(!u.password){showAlert('Este usuario no tiene contraseña guardada.','error');return;}
+  showAlert('🔄 Sincronizando acceso real…');
+  _supaSincronizarPasswordAuth(u.email,u.password,function(ok,err){
+    if(ok) showAlert('✅ Acceso real sincronizado -- ya puede volver a intentar.');
+    else showAlert('❌ No se pudo sincronizar: '+(err||'error desconocido'),'error');
+  });
 }
 
 // Desactiva o reactiva un usuario SIN borrarlo (a petición de Jorge): un usuario
@@ -5779,6 +5801,14 @@ function guardarEdicionUsuario(uid){
   var nuevaPass=document.getElementById('eu-pass-nueva').value.trim();
   if(nuevaPass) u.password=nuevaPass;
   saveDB('users',USERS);
+  // 2026-12-30 (caso Marco): además de guardar la contraseña en la tabla,
+  // sincroniza la contraseña REAL de Supabase Auth -- ver
+  // _supaSincronizarPasswordAuth. Sin esto, la cuenta de Supabase Auth se
+  // quedaba con la contraseña vieja para siempre y el acceso real de esa
+  // persona quedaba roto en silencio aunque el login de la app sí la dejara
+  // entrar. Solo aplica si de verdad se escribió una contraseña nueva Y ya
+  // hay correo capturado (sin correo no hay forma de ubicar su cuenta real).
+  if(nuevaPass&&u.email) _supaSincronizarPasswordAuth(u.email,nuevaPass);
   var _payloadEdicionUsuario={id:u.id,username:u.username,nombre:u.nombre,password_hash:u.password,rol:u.rol,activo:u.activo!==false,email:u.email||null};
   // 2026-12-29 (pedido por Jorge, caso Marco): antes esto nunca revisaba si el
   // guardado en Supabase de verdad se confirmó -- un intento rechazado por el
@@ -7643,6 +7673,44 @@ function supaAuthHeader(){
 // la pena reintentar con la llave publica en caso de 401)
 function _supaUsandoTokenReal(){
   return !!(supaSession&&supaSession.access_token&&supaSession.expires_at&&supaSession.expires_at>Date.now()+30000);
+}
+
+// Mantiene sincronizada la contraseña REAL de Supabase Auth (la que de
+// verdad usa la app para leer/escribir con permisos, vía supaAuthLogin) con
+// la que un admin/super cambia en Admin > Usuarios. Antes, cambiar la
+// contraseña ahí solo tocaba la tabla 'usuarios' -- la cuenta de Supabase
+// Auth se quedaba con la contraseña VIEJA para siempre, dejando a esa
+// persona con acceso real roto en silencio aunque el login de la app sí la
+// dejara entrar (caso Marco Díaz, 2026-12-30). Llama a la Edge Function
+// 'admin-set-password' (ver admin-set-password/index.ts) -- requiere que
+// esa función ya esté desplegada en el proyecto de Supabase; si no lo está
+// todavía, esto solo avisa en consola y no rompe nada más (la tabla
+// 'usuarios' se sigue guardando normal, igual que antes de este cambio).
+function _supaSincronizarPasswordAuth(email,nuevaPassword,onResultado){
+  if(!email||!nuevaPassword) return;
+  if(!supaSession||!supaSession.access_token){
+    console.warn('_supaSincronizarPasswordAuth: sin sesión real propia -- no se puede sincronizar ahora mismo.');
+    if(onResultado) onResultado(false,'No hay sesión real propia en este momento -- vuelve a iniciar sesión e inténtalo de nuevo.');
+    return;
+  }
+  fetch(SUPA_URL+'/functions/v1/admin-set-password',{
+    method:'POST',
+    headers:{'Authorization':'Bearer '+supaSession.access_token,'apikey':SUPA_KEY,'Content-Type':'application/json'},
+    body:JSON.stringify({email:email,nueva_password:nuevaPassword})
+  }).then(function(r){
+    return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok,body:j};});
+  }).then(function(res){
+    if(!res.ok){
+      console.error('_supaSincronizarPasswordAuth falló:',res.body);
+      if(onResultado) onResultado(false,res.body&&res.body.error);
+      else showAlert('⚠️ La contraseña se guardó, pero no se pudo sincronizar el acceso real: '+(res.body&&res.body.error||'error desconocido'),'error');
+    } else if(onResultado){
+      onResultado(true,null);
+    }
+  }).catch(function(e){
+    console.error('_supaSincronizarPasswordAuth error de red:',e.message);
+    if(onResultado) onResultado(false,e.message);
+  });
 }
 
 function supaFetch(t,m,b,p,sinColaGenerica){var url=SUPA_URL+'/rest/v1/'+t+(p?'?'+p:'');var usandoToken=_supaUsandoTokenReal();var headers={'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':'application/json','Accept':'application/json'};if(m==='POST')headers['Prefer']='resolution=merge-duplicates,return=representation';else if(m==='PATCH'||m==='DELETE')headers['Prefer']='return=representation';var o={method:m||'GET',headers:headers};if(b)o.body=JSON.stringify(b);
@@ -35067,6 +35135,10 @@ function showBuzon(){
   showScreen('screen-ordenes');
   detalleBackScreen = 'screen-menu';
   renderBuzonList();
+  // Jalar el estado real desde Supabase (leídas/nuevas en otros dispositivos) --
+  // antes nunca se llamaba esta función, así que cada dispositivo (cel/compu)
+  // se quedaba con su propia copia sin enterarse del otro.
+  syncNotificaciones();
 }
 
 // Re-renderiza solo el contenido del buzón, sin navegar de pantalla (evita el scroll-to-top al marcar leído)
@@ -35135,18 +35207,22 @@ function syncNotificaciones(){
       if(!existing){
         local.unshift(r);
       } else if(existing.leida&&!r.leida){
-        // Keep local leida=true, patch Supabase
-        fetch(SUPA_URL+'/rest/v1/notificaciones_mtto?id=eq.'+r.id,{
-          method:'PATCH',
-          headers:{'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':'application/json'},
-          body:JSON.stringify({leida:true})
-        }).catch(function(){});
+        // Este dispositivo ya la marcó leída pero el servidor aún no lo refleja
+        // (patch anterior pudo haber fallado) -- reintentar, confirmando esta vez.
+        _patchNotifLeidaSupa(r.id);
+      } else if(!existing.leida&&r.leida){
+        // Se marcó leída desde OTRO dispositivo -- reflejarlo aquí también, para
+        // que no vuelva a aparecer como "sin leer" (la causa original de este bug).
+        existing.leida = true;
       }
     });
     local.sort(function(a,b){return (b.ts||0)-(a.ts||0);});
     NOTIFICACIONES_MTTO = local;
     saveDB('notif_mtto', NOTIFICACIONES_MTTO);
     actualizarBadgeBuzon();
+    // Si el buzón sigue abierto en pantalla, refrescar también la lista visible
+    var fDiv = document.getElementById('ordenes-filtros');
+    if(fDiv && fDiv.innerHTML.indexOf('Buzón de Notificaciones')>=0) renderBuzonList();
   }).catch(function(){});
 }
 // ── FIN BUZÓN ─────────────────────────────────────────────────────
@@ -35190,6 +35266,27 @@ function actualizarBadgesAdmin(){
   if(b2){ b2.textContent=pm03Rep; b2.style.display=pm03Rep>0?'block':'none'; }
 }
 
+// Marca una notificación como leída en Supabase, confirmando que de verdad se
+// guardó (antes era "fire and forget" -- si fallaba, ese dispositivo nunca se
+// enteraba y la notificación seguía "sin leer" para los demás). Reintenta una
+// vez a los 2s si la primera falla; si vuelve a fallar solo lo deja en consola
+// (no es una acción que amerite interrumpir al usuario con una alerta).
+function _patchNotifLeidaSupa(id, reintento){
+  fetch(SUPA_URL+'/rest/v1/notificaciones_mtto?id=eq.'+id,{
+    method:'PATCH',
+    headers:{'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':'application/json','Prefer':'return=minimal'},
+    body:JSON.stringify({leida:true})
+  }).then(function(r){
+    if(!r.ok){
+      if(!reintento) setTimeout(function(){ _patchNotifLeidaSupa(id, true); }, 2000);
+      else console.error('No se pudo confirmar leída en Supabase:', id);
+    }
+  }).catch(function(){
+    if(!reintento) setTimeout(function(){ _patchNotifLeidaSupa(id, true); }, 2000);
+    else console.error('No se pudo confirmar leída en Supabase (conexión):', id);
+  });
+}
+
 function marcarNotifLeida(id){
   var n = NOTIFICACIONES_MTTO.find(function(x){return x.id===id;});
   if(!n) return;
@@ -35202,12 +35299,7 @@ function marcarNotifLeida(id){
     // Re-render solo la lista (sin cambiar de pantalla ni perder el scroll)
     renderBuzonList();
   }
-  // Update Supabase
-  fetch(SUPA_URL+'/rest/v1/notificaciones_mtto?id=eq.'+id,{
-    method:'PATCH',
-    headers:{'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':'application/json','Prefer':'return=minimal'},
-    body:JSON.stringify({leida:true})
-  }).catch(function(){});
+  _patchNotifLeidaSupa(id);
   actualizarBadgeBuzon();
 }
 
@@ -35216,11 +35308,7 @@ function marcarTodasLeidas(){
   notifs.forEach(function(n){
     if(!n.leida){
       n.leida = true;
-      fetch(SUPA_URL+'/rest/v1/notificaciones_mtto?id=eq.'+n.id,{
-        method:'PATCH',
-        headers:{'apikey':SUPA_KEY,'Authorization':supaAuthHeader(),'Content-Type':'application/json','Prefer':'return=minimal'},
-        body:JSON.stringify({leida:true})
-      }).catch(function(){});
+      _patchNotifLeidaSupa(n.id);
     }
   });
   saveDB('notif_mtto', NOTIFICACIONES_MTTO);
