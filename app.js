@@ -16758,6 +16758,12 @@ function mostrarEstadoCargaSiAplica(cont,clave){
   var est=SYNC_ESTADO[clave];
   if(est&&est.estado==='ok') return false;
   if(est&&est.estado==='error'){
+    // 2026-12-31 (caso Marco/Mauricio): diagnóstico temporal -- para saber de
+    // un vistazo si cuando truena una pantalla es porque la sesión real cayó
+    // a la llave genérica (sin privilegios) o si fue otra cosa (ej. señal
+    // débil puntual). Esta misma tarjeta la usan casi todas las pantallas
+    // (PM03, Mis Pendientes, consultas, etc.), así que con este único cambio
+    // queda cubierta cualquiera de ellas.
     cont.innerHTML='<div class="card" style="text-align:center;padding:36px 16px">'
       +'<div style="font-size:32px;margin-bottom:10px">⚠️</div>'
       +'<div style="font-weight:700;color:#b91c1c;margin-bottom:6px">Sin conexión</div>'
@@ -16765,6 +16771,12 @@ function mostrarEstadoCargaSiAplica(cont,clave){
       +'<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">'
       +'<button class="btn btn-primary" onclick="reintentarCargaPantalla(\''+clave+'\')">🔄 Reintentar</button>'
       +'<button class="btn btn-outline" onclick="_aceptarModoOffline(\''+clave+'\')">📴 Continuar sin internet</button>'
+      +'</div>'
+      +'<div style="font-size:11px;color:#9ca3af;margin-top:16px;text-align:left;display:inline-block">'
+        +'Diagnóstico (mándale esto a Jorge):<br>'
+        +'• Pantalla: <b>'+clave+'</b><br>'
+        +'• Sesión real activa en este momento: <b>'+(_supaUsandoTokenReal()?'SÍ':'NO')+'</b><br>'
+        +'• Intentos fallidos: <b>'+(est.intentos||0)+'</b>'
       +'</div>'
       +'</div>';
     return true;
