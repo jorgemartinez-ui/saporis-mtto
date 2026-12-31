@@ -27513,10 +27513,17 @@ function _pm3RenderPorReprogramar(rowsCrudos,fDiv,lDiv){
     // Solo si ya está vencida
     return esVencida(p.semana,p.año||2026);
   }).map(function(p){
-    var lunes=_fechaDeSemanaISO(p.año||2026,p.semana||1);
-    var domingo=new Date(lunes);domingo.setDate(lunes.getDate()+6);
-    p._fechaLunes=lunes;p._fechaMes=lunes.getMonth()+1;
-    p._fechaTxt=_fmtDiaMes(lunes)+' al '+_fmtDiaMes(domingo)+' de '+lunes.getFullYear();
+    // Las marcadas manualmente para reprogramar (por_reprogramar) aún no
+    // tienen semana real asignada (semana:null) hasta que se reprograman --
+    // para esas no se calcula ni se muestra una fecha inventada.
+    if(p.semana){
+      var lunes=_fechaDeSemanaISO(p.año||2026,p.semana);
+      var domingo=new Date(lunes);domingo.setDate(lunes.getDate()+6);
+      p._fechaLunes=lunes;p._fechaMes=lunes.getMonth()+1;
+      p._fechaTxt=_fmtDiaMes(lunes)+' al '+_fmtDiaMes(domingo)+' de '+lunes.getFullYear();
+    } else {
+      p._fechaLunes=null;p._fechaMes=null;p._fechaTxt=null;
+    }
     return p;
   }).sort(function(a,b){
     var añoA=a.año||2026, añoB=b.año||2026;
@@ -27599,7 +27606,9 @@ function _pm3ReprogRenderLista(){
       else if(p.origenPM03) razon='🔗 Generada desde una actividad en rojo de PM03 '+p.origenPM03;
       else if(p.origenPM02||p.origenOT) razon='🔗 Originada desde '+(p.origenPM02||p.origenOT);
       else razon='⏰ No ejecutada antes del lunes 6:30am (Sem '+p.semana+')';
-      return '<div class="ot-card pm03" style="border-left:4px solid #dc2626;'+pm3BarraAvanceCSS(p)+'">'        +'<div style="display:flex;justify-content:space-between;margin-bottom:4px">'        +'<span style="font-size:11px;color:#dc2626;font-weight:700">'+pm3FolioHTML(p)+'</span>'        +'<span class="badge" style="background:#7f1d1d;color:#fff">Sem '+p.semana+'/'+(p.año||2026)+' — Vencida</span>'        +'</div>'        +'<div style="font-size:11px;color:#6b7280;margin-bottom:2px">📅 Semana del '+p._fechaTxt+'</div>'        +'<div style="font-family:Nunito,sans-serif;font-size:15px;font-weight:800;margin:2px 0 4px">'+p.linea+'</div>'        +'<div style="font-size:12px;color:var(--txt2);margin-bottom:4px">'+(p.componente||p.actividad||'—').substring(0,50)+'</div>'        +'<div style="font-size:12px;color:#6b7280;margin-bottom:4px">👨‍🔧 '+(p.tecnicoNombre||'Sin asignar')+'</div>'        +'<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px;margin-bottom:8px;font-size:11px;color:#92400e;font-weight:600">'        +'💡 Razón: '+razon+'</div>'        +'<div style="margin-top:4px;display:flex;gap:6px">'        +'<button class="btn" onclick="event.stopPropagation();window._reprogDesdeLista=true;abrirReprogramarPM03(\''+p.id+'\')" style="flex:1;background:#f59e0b;color:#fff;border:none;font-size:12px;padding:8px;border-radius:8px">📅 Reprogramar</button>'        +'<button onclick="event.stopPropagation();window._fromReprogramar=true;showDetallePM03(\''+p.id+'\')" style="flex:1;background:#f1f5f9;border:1px solid #d1d5db;font-size:12px;padding:8px;border-radius:8px;cursor:pointer">👁️ Ver detalle</button>'        +(esAdminOSuper?'<div style="margin-top:6px;display:flex;gap:6px">'+'<button onclick="event.stopPropagation();window._cierreDesdeListaReprogramar=true;abrirCierrePM03(\''+p.id+'\')" style="flex:1;background:#1a3c5e;color:#fff;border:none;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🔒 Cerrar</button>'+'<button onclick="event.stopPropagation();adminEliminarPM03Prompt(\''+p.id+'\')" style="flex:1;background:#fff;color:#dc2626;border:1px solid #dc2626;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🗑️ Eliminar</button>'+'</div>':'')+'</div></div>';
+      var badgeTxt=p.semana?('Sem '+p.semana+'/'+(p.año||2026)+' — Vencida'):'📋 Pendiente de asignar semana';
+      var fechaLineaHTML=p._fechaTxt?('<div style="font-size:11px;color:#6b7280;margin-bottom:2px">📅 Semana del '+p._fechaTxt+'</div>'):'';
+      return '<div class="ot-card pm03" style="border-left:4px solid #dc2626;'+pm3BarraAvanceCSS(p)+'">'        +'<div style="display:flex;justify-content:space-between;margin-bottom:4px">'        +'<span style="font-size:11px;color:#dc2626;font-weight:700">'+pm3FolioHTML(p)+'</span>'        +'<span class="badge" style="background:#7f1d1d;color:#fff">'+badgeTxt+'</span>'        +'</div>'        +fechaLineaHTML        +'<div style="font-family:Nunito,sans-serif;font-size:15px;font-weight:800;margin:2px 0 4px">'+p.linea+'</div>'        +'<div style="font-size:12px;color:var(--txt2);margin-bottom:4px">'+(p.componente||p.actividad||'—').substring(0,50)+'</div>'        +'<div style="font-size:12px;color:#6b7280;margin-bottom:4px">👨‍🔧 '+(p.tecnicoNombre||'Sin asignar')+'</div>'        +'<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px;margin-bottom:8px;font-size:11px;color:#92400e;font-weight:600">'        +'💡 Razón: '+razon+'</div>'        +'<div style="margin-top:4px;display:flex;gap:6px">'        +'<button class="btn" onclick="event.stopPropagation();window._reprogDesdeLista=true;abrirReprogramarPM03(\''+p.id+'\')" style="flex:1;background:#f59e0b;color:#fff;border:none;font-size:12px;padding:8px;border-radius:8px">📅 Reprogramar</button>'        +'<button onclick="event.stopPropagation();window._fromReprogramar=true;showDetallePM03(\''+p.id+'\')" style="flex:1;background:#f1f5f9;border:1px solid #d1d5db;font-size:12px;padding:8px;border-radius:8px;cursor:pointer">👁️ Ver detalle</button>'        +(esAdminOSuper?'<div style="margin-top:6px;display:flex;gap:6px">'+'<button onclick="event.stopPropagation();window._cierreDesdeListaReprogramar=true;abrirCierrePM03(\''+p.id+'\')" style="flex:1;background:#1a3c5e;color:#fff;border:none;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🔒 Cerrar</button>'+'<button onclick="event.stopPropagation();adminEliminarPM03Prompt(\''+p.id+'\')" style="flex:1;background:#fff;color:#dc2626;border:1px solid #dc2626;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🗑️ Eliminar</button>'+'</div>':'')+'</div></div>';
     }).join('');
   }
 }
