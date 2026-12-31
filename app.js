@@ -5732,7 +5732,7 @@ function verAuditoriaAccesos(){
       cont.innerHTML='<div style="font-size:12px;color:#b91c1c">No se pudo revisar: '+(res.body&&res.body.error||'error desconocido')+'</div>';
       return;
     }
-    var etiquetas={ok:'✅ Bien',desincronizado:'❌ Desincronizado -- necesita "Sincronizar acceso real"',sin_correo:'⚠️ Sin correo capturado',sin_password:'⚠️ Sin contraseña guardada'};
+    var etiquetas={ok:'✅ Bien',desincronizado:'❌ Desincronizado -- necesita "Sincronizar acceso real"',sin_correo:'⚠️ Sin correo capturado',sin_password:'⚠️ Sin contraseña guardada',limite_temporal:'⏳ No se pudo revisar (límite temporal de Supabase) -- intenta de nuevo en unos minutos'};
     var filasHtml=res.body.resultados.map(function(r){
       var etq=etiquetas[r.estado]||('⚠️ '+r.estado);
       return '<tr><td style="padding:4px 6px;font-size:12px">'+r.nombre+'</td><td style="padding:4px 6px;font-size:12px">'+etq+'</td></tr>';
@@ -28683,6 +28683,25 @@ function _renderHorarios(lDiv){
     var EMPLEADOS_LISTA=empleadosRows.map(function(e){
       return {id:e.id, nombre:(e.horario_apodo||e.nombre||'').toString(), full:(e.nombre||'').toString()};
     });
+
+    // 2026-12-31 (caso Mauricio): diagnóstico temporal -- la tabla 'empleados'
+    // no tiene ninguna restricción de permisos (cualquier sesión real
+    // autenticada puede leerla), así que si llega vacía lo más probable es
+    // que en ese momento la sesión haya caído a la llave genérica (sin
+    // privilegios) en vez de la sesión real de esa persona. Esto lo dice
+    // explícitamente en vez de solo mostrar la tabla vacía sin explicación.
+    if(!EMPLEADOS_LISTA.length){
+      lDiv.innerHTML='<div class="card" style="padding:20px;text-align:center">'
+        +'<div style="font-size:40px">🔍</div>'
+        +'<div style="font-weight:700;margin-top:8px">No se recibió ningún técnico para Horarios</div>'
+        +'<div style="font-size:12px;color:#6b7280;margin-top:10px;text-align:left;display:inline-block">'
+          +'Diagnóstico (mándale esto a Jorge):<br>'
+          +'• Sesión real activa en este momento: <b>'+(_supaUsandoTokenReal()?'SÍ':'NO')+'</b><br>'
+          +'• Filas de horarios_empleado recibidas: <b>'+((rows||[]).length)+'</b>'
+        +'</div>'
+      +'</div>';
+      return;
+    }
 
     var filas=EMPLEADOS_LISTA.map(function(e){
       var diasEmp=savedData[e.id]||{};
