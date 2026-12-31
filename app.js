@@ -3172,7 +3172,7 @@ function _pm3PeriodoDisponible(anio,semana){
 // Columnas usadas tanto por _pm3ExtraerPeriodo como por el fetch dedicado de
 // "Asignar permanentemente" (ver asignarMultiplesPM03) -- mismo SELECT masivo
 // de _sincronizarPM03Plan, sin fotos/firmas-imagen (esas nunca viajan aquí).
-var _PM3_SELECT_COLS='actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,comentarios_coordinador,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,tecnicos_adicionales,unidad_id,version';
+var _PM3_SELECT_COLS='actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,comentarios_coordinador,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,origen_pm03,origen_actividad,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,tecnicos_adicionales,unidad_id,version';
 // Mapea una fila cruda de Supabase (pm03_plan) al objeto que usa PM03_PLAN --
 // preserva fotos/firmas-imagen de `localAntes` (nunca vienen en este SELECT).
 function _pm3MapearFilaServidor(r,localAntes){
@@ -3183,7 +3183,7 @@ function _pm3MapearFilaServidor(r,localAntes){
     estado:r.estado,fuenteExcel:r.fuente_excel,esInspeccion:r.es_inspeccion,
     horasCierre:r.horas_cierre||0,horaInicio:r.hora_inicio,horaFin:r.hora_fin,
     observacionesCierre:r.observaciones_cierre,cerradaTs:r.cerrada_ts,cerradaPor:r.cerrada_por,
-    generadoPor:r.generado_por,ts:r.ts,origenOT:r.origen_ot,origenPM02:r.origen_pm02,unidadId:r.unidad_id,
+    generadoPor:r.generado_por,ts:r.ts,origenOT:r.origen_ot,origenPM02:r.origen_pm02,origenPM03:r.origen_pm03,origenActividad:r.origen_actividad,unidadId:r.unidad_id,
     refaccionesUsadas:r.refacciones_usadas,herramientaIngresada:r.herramienta_ingresada,herramientaSalida:r.herramienta_salida,
     grasaAceite:r.grasa_aceite,usaGrasa:(r.usa_grasa===true||r.usa_grasa===false)?r.usa_grasa:null,
     limpiezaMtto:r.limpieza_mtto,desinfProduccion:r.desinf_produccion,
@@ -17336,7 +17336,7 @@ function syncSupabase(){
   // "Extraer información" manual) NO se pierde -- se conserva más abajo tal
   // cual, sin volver a preguntarle nada al servidor por esas semanas.
   var _pm3Ventana=_pm3VentanaRango(_pm3VentanaMesesPorRol());
-  var _pm3ParamsBase='order=semana.asc&select=actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,comentarios_coordinador,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,unidad_id,version&'+_pm3FiltroVentanaQS(_pm3Ventana);
+  var _pm3ParamsBase='order=semana.asc&select=actividad,actividades_estado,actividades_estado_final,actividades_estado_inicial,anio,area,cerrada_por,cerrada_ts,comentarios_actividades,comentarios_coordinador,componente,desinf_produccion,dias_trabajo,draft_ts,es_inspeccion,estado,estado_calidad,estado_flujo,firma_nombre_admin,origen_ot,origen_pm02,origen_pm03,origen_actividad,firma_nombre_calidad,firma_nombre_lider,firma_nombre_operador,firma_tecnico,firma_tecnico_ts,firma_ts_admin,firma_ts_calidad,firma_ts_lider,firma_ts_operador,fuente_excel,generado_por,grasa_aceite,usa_grasa,herramienta_ingresada,herramienta_salida,hora_fin,hora_inicio,horas_actividades,horas_cierre,id,liberado_admin_por,liberado_admin_ts,liberado_por,liberado_prod_por,liberado_prod_ts,liberado_ts,limpieza_mtto,comentario_desinfeccion,linea,mediciones_actividades,observaciones_cierre,personas_actividades,rechazo_calidad,refacciones_nuevas,refacciones_usadas,reporte_actividades,responsable_area_id,responsable_area_nombre,semana,tecnico_id,tecnico_nombre,ts,semanas_vencidas,motivo_recorrido,protocolo_snapshot,firmas_requeridas_override,nota_reprogramacion,reprogramada_a,reprogramada_por,reprogramada_ts,reprogramada_de,unidad_id,version&'+_pm3FiltroVentanaQS(_pm3Ventana);
   supaFetchPaginado('pm03_plan',_pm3ParamsBase,1000,function(cargados){_pm3ActualizarProgreso('pm03',cargados);}).then(function(rows){
     // 2026-12-23: antes solo "rows null/undefined" contaba como falla -- una
     // respuesta 200 con lista vacía (ej. un hipo de permisos/RLS que no tira
@@ -17443,6 +17443,8 @@ function syncSupabase(){
         generadoPor:r.generado_por,ts:r.ts,
         origenOT:r.origen_ot||(local?local.origenOT:null),
         origenPM02:r.origen_pm02||(local?local.origenPM02:null),
+        origenPM03:r.origen_pm03||(local?local.origenPM03:null),
+        origenActividad:r.origen_actividad||(local?local.origenActividad:null),
         // Liga PM03 ↔ unidad de bomba (ver _bombaUltimaPM03Cerrada/_bombaCheckRollup) --
         // faltaba en este mapeo (bug reportado 2026-12-07: "no se ligó al historial"),
         // así que unidadId se perdía en cada resync aunque Supabase ya la tuviera guardada.
@@ -17974,7 +17976,7 @@ function reintentarOrdenesSync(){
 setTimeout(reintentarOrdenesSync, 5000);
 setInterval(reintentarOrdenesSync, 5*60*1000);
 function savePM03Supa(p,silencioso){
-  var payload={id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,ts:p.ts||Date.now(),unidad_id:p.unidadId||undefined,liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,usa_grasa:typeof p.usaGrasa==='boolean'?p.usaGrasa:null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,comentarios_coordinador:p.comentariosCoordinador?JSON.stringify(p.comentariosCoordinador):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
+  var payload={id:p.id,linea:p.linea,componente:p.componente||null,actividad:p.actividad,area:p.area||null,semana:p.semana,anio:p.año||2026,tecnico_id:p.tecnicoId||null,tecnico_nombre:p.tecnicoNombre||null,responsable_area_id:p.responsableAreaId||null,responsable_area_nombre:p.responsableAreaNombre||null,estado:p.estado||'abierta',prioridad:p.prioridad||null,fuente_excel:p.fuenteExcel||false,horas_cierre:p.horasCierre||0,observaciones_cierre:p.observacionesCierre||null,cerrada_ts:p.cerradaTs||null,cerrada_por:p.cerradaPor||null,generado_por:p.generadoPor||null,origen_ot:p.origenOT||null,origen_pm02:p.origenPM02||null,origen_pm03:p.origenPM03||null,origen_actividad:p.origenActividad||null,ts:p.ts||Date.now(),unidad_id:p.unidadId||undefined,liberado_por:p.liberadoPor||null,liberado_ts:p.liberadoTs||null,estado_calidad:p.estadoCalidad||null,rechazo_calidad:p.rechazoCalidad||null,actividades_estado:p.actividadesEstado?JSON.stringify(p.actividadesEstado):null,refacciones_usadas:p.refaccionesUsadas||null,herramienta_ingresada:p.herramientaIngresada||null,herramienta_salida:p.herramientaSalida||null,grasa_aceite:p.grasaAceite||null,usa_grasa:typeof p.usaGrasa==='boolean'?p.usaGrasa:null,limpieza_mtto:typeof p.limpiezaMtto==='boolean'?p.limpiezaMtto:null,desinf_produccion:typeof p.desinfProduccion==='boolean'?p.desinfProduccion:null,firma_tecnico:p.firmaTecnico||null,firma_tecnico_ts:p.firmaTecnicoTs||null,comentarios_actividades:p.comentariosActividades?JSON.stringify(p.comentariosActividades):null,comentarios_coordinador:p.comentariosCoordinador?JSON.stringify(p.comentariosCoordinador):null,mediciones_actividades:p.medicionesActividades?JSON.stringify(p.medicionesActividades):null,liberado_prod_por:p.liberadoProdPor||null,liberado_prod_ts:p.liberadoProdTs||null,liberado_admin_por:p.liberadoAdminPor||null,liberado_admin_ts:p.liberadoAdminTs||null,estado_flujo:p.estadoFlujo||'ejecucion',nota_reprogramacion:p.notaReprogramacion||null,reprogramada_por:p.reprogramadaPor||null,reprogramada_ts:p.reprogramadaTs||null,reprogramada_a:p.reprogramadaA||null,reprogramada_de:p.reprogramadaDe||null,comentario_desinfeccion:p.comentarioDesinfeccion||null,tecnicos_adicionales:p.tecnicosAdicionales&&p.tecnicosAdicionales.length?JSON.stringify(p.tecnicosAdicionales):null,comentario_firma_calidad:p.comentarioFirmaCalidad||null,comentario_firma_prod:p.comentarioFirmaProd||null,comentario_firma_admin:p.comentarioFirmaAdmin||null,
   semanas_vencidas:p.semanasVencidas&&p.semanasVencidas.length?JSON.stringify(p.semanasVencidas):undefined,
   motivo_recorrido:p.motivoRecorrido||undefined,
   protocolo_snapshot:p.protocoloSnapshot?JSON.stringify(p.protocoloSnapshot):undefined,
@@ -27431,11 +27433,57 @@ function confirmarCerrarSinEjecutarPM03(id){
 // ================================================================
 // PM03 POR REPROGRAMAR — Abiertas vencidas (lunes 6:30am)
 // ================================================================
+// 2026-12-31 (reportado por Jorge: "ayer salían muchas y hoy solo 1"): esta
+// pantalla, por diseño, debe mostrar TODAS las pendientes de reprogramar sin
+// importar qué tan vieja sea la semana -- pero PM03_PLAN en memoria está
+// limitado a una "ventana" de sincronización (±6 meses admin/super, ±2
+// técnico, ver _pm3VentanaMesesPorRol) para no cargar todo el historial
+// siempre. Cualquier PM03 pendiente más vieja que esa ventana se quedaba
+// fuera de PM03_PLAN y por lo tanto desaparecía de esta lista sin que nada
+// se hubiera borrado de verdad. Por eso esta pantalla ahora trae su propio
+// juego de datos fresco directo de Supabase (solo las NO cerradas, que por
+// definición son pocas), en vez de depender de la ventana general.
 function showPM03PorReprogramar(){
   detalleBackScreen='screen-menu';
   window._screenOrdenesVista='por_reprogramar';
+
+  var fDiv=document.getElementById('ordenes-filtros');
+  var lDiv=document.getElementById('mis-ordenes-list');
+  fDiv.innerHTML='<div style="background:#7f1d1d;color:#fff;border-radius:10px;padding:10px 14px;font-size:.88rem;font-weight:700">📅 PM03 por Reprogramar</div>';
+  lDiv.innerHTML='<div class="card text-center" style="padding:40px;color:#9ca3af">⏳ Cargando todas las pendientes de reprogramar…</div>';
+  showScreen('screen-ordenes');
+
+  supaFetch('pm03_plan','GET',null,'select='+_PM3_SELECT_COLS+'&estado=not.in.(cerrada,reprogramada,afectada)').then(function(rows){
+    if(window._screenOrdenesVista!=='por_reprogramar') return; // el usuario ya cambió de pantalla mientras cargaba
+    _pm3RenderPorReprogramar(rows||[],fDiv,lDiv);
+  }).catch(function(e){
+    if(window._screenOrdenesVista!=='por_reprogramar') return;
+    lDiv.innerHTML='<div class="card" style="text-align:center;padding:30px">'
+      +'<div style="font-size:32px;margin-bottom:8px">⚠️</div>'
+      +'<div style="font-weight:700;color:#b91c1c;margin-bottom:10px">No se pudo cargar</div>'
+      +'<button class="btn btn-primary" onclick="showPM03PorReprogramar()">🔄 Reintentar</button>'
+      +'</div>';
+  });
+}
+
+function _pm3RenderPorReprogramar(rowsCrudos,fDiv,lDiv){
   // Fecha de lanzamiento de la app: semana 21 de 2026
   var SEMANA_LANZAMIENTO=21, ANIO_LANZAMIENTO=2026;
+
+  // Reutiliza el mismo mapeador de siempre (_pm3MapearFilaServidor) para que
+  // estos objetos queden 100% compatibles con el resto de la app. Las que ya
+  // estaban en PM03_PLAN (dentro de la ventana normal) se dejan tal cual --
+  // pueden traer cambios locales sin sincronizar que no hay que pisar. Las
+  // que NO estaban (más viejas que la ventana) se agregan a PM03_PLAN para
+  // que los botones Reprogramar/Ver detalle/Cerrar/Eliminar, que buscan por
+  // PM03_PLAN.find(id), las encuentren igual que a cualquier otra.
+  var idsYaEnMemoria=new Set(PM03_PLAN.map(function(x){return x.id;}));
+  var rows=rowsCrudos.map(function(r){
+    if(idsYaEnMemoria.has(r.id)) return PM03_PLAN.find(function(x){return x.id===r.id;});
+    var nuevo=_pm3MapearFilaServidor(r,null);
+    PM03_PLAN.push(nuevo);
+    return nuevo;
+  });
 
   // Determinar si una semana ya está vencida (pasó el lunes 6:30am siguiente)
   function esVencida(semPM,añoPM){
@@ -27444,10 +27492,16 @@ function showPM03PorReprogramar(){
     return false;
   }
 
+  // Nombres cortos de mes para la fecha legible de cada semana.
+  var _MESES_CORTOS=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  function _fmtDiaMes(d){return d.getDate()+' '+_MESES_CORTOS[d.getMonth()];}
+
   // Sin filtros: se muestran TODAS las PM03 pendientes de reprogramar, sin
   // importar la semana/mes/año — mientras no se les coloque una nueva fecha
-  // (reprogramada) o se cierren, deben seguir apareciendo aquí.
-  var pm3Vencidas=PM03_PLAN.filter(function(p){
+  // (reprogramada) o se cierren, deben seguir apareciendo aquí. A cada una se
+  // le calcula también su fecha real (lunes-domingo de esa semana ISO) --
+  // pedido por Jorge 2026-12-31, antes solo se veía "Sem X" sin fecha.
+  var pm3Vencidas=rows.filter(function(p){
     // 'afectada': ya se movió sola (corte martes 6:30) — queda bloqueada como
     // historial en su semana, ya no es candidata a reprogramar manualmente aquí.
     if(p.estado==='cerrada'||p.estado==='reprogramada'||p.estado==='afectada') return false;
@@ -27458,32 +27512,96 @@ function showPM03PorReprogramar(){
     if((p.año||2026)===ANIO_LANZAMIENTO&&p.semana<SEMANA_LANZAMIENTO) return false;
     // Solo si ya está vencida
     return esVencida(p.semana,p.año||2026);
+  }).map(function(p){
+    var lunes=_fechaDeSemanaISO(p.año||2026,p.semana||1);
+    var domingo=new Date(lunes);domingo.setDate(lunes.getDate()+6);
+    p._fechaLunes=lunes;p._fechaMes=lunes.getMonth()+1;
+    p._fechaTxt=_fmtDiaMes(lunes)+' al '+_fmtDiaMes(domingo)+' de '+lunes.getFullYear();
+    return p;
   }).sort(function(a,b){
     var añoA=a.año||2026, añoB=b.año||2026;
     if(añoA!==añoB) return añoA-añoB;
     return a.semana-b.semana;
   });
 
-  var fDiv=document.getElementById('ordenes-filtros');
-  var lDiv=document.getElementById('mis-ordenes-list');
+  // Filtro por año/mes/semana/origen (pedido por Jorge 2026-12-31) -- se
+  // guarda la lista completa (ya con fecha calculada) para poder re-filtrar
+  // sin volver a pedirle nada a Supabase.
+  window._pm3ReprogLista=pm3Vencidas;
+  window._pm3ReprogFDiv=fDiv;
+  window._pm3ReprogLDiv=lDiv;
+  _pm3ReprogRenderLista();
+}
 
-  fDiv.innerHTML='<div style="background:#7f1d1d;color:#fff;border-radius:10px;padding:10px 14px;font-size:.88rem;font-weight:700">📅 PM03 por Reprogramar — '+pm3Vencidas.length+'</div>';
+// Reconstruye los selects de filtro (año/mes/semana/origen) a partir de lo
+// que de verdad hay en window._pm3ReprogLista, y filtra+pinta la lista --
+// se llama tanto al cargar la pantalla como cada vez que se cambia un
+// filtro, sin volver a pedirle nada a Supabase.
+function _pm3ReprogSetFiltro(campo,valor){
+  window._pm3ReprogFiltro=window._pm3ReprogFiltro||{};
+  window._pm3ReprogFiltro[campo]=valor;
+  _pm3ReprogRenderLista();
+}
+function _pm3ReprogRenderLista(){
+  var fDiv=window._pm3ReprogFDiv, lDiv=window._pm3ReprogLDiv;
+  if(!fDiv||!lDiv) return;
+  var lista=window._pm3ReprogLista||[];
+  var f=window._pm3ReprogFiltro||{};
+  var filtradas=lista.filter(function(p){
+    if(f.anio&&String(p.año||2026)!==String(f.anio)) return false;
+    if(f.mes&&String(p._fechaMes)!==String(f.mes)) return false;
+    if(f.semana&&String(p.semana)!==String(f.semana)) return false;
+    if(f.origen==='pm0204'&&!(p.origenPM02||p.origenOT)) return false;
+    if(f.origen==='pm03'&&!p.origenPM03) return false;
+    if(f.origen==='normal'&&(p.origenPM02||p.origenOT||p.origenPM03||p.estadoFlujo==='por_reprogramar'||p.motivoReprogramacion)) return false;
+    return true;
+  });
 
-  if(!pm3Vencidas.length){
-    lDiv.innerHTML='<div class="card text-center" style="padding:40px"><div style="font-size:48px">✅</div><div style="font-weight:700;margin-top:12px">Sin PM03 pendientes de reprogramar</div></div>';
+  // Las opciones de año/semana se arman solo con lo que de verdad hay en la
+  // lista completa (no un rango fijo), para no ofrecer opciones vacías.
+  var añosDisponibles=Array.from(new Set(lista.map(function(p){return p.año||2026;}))).sort();
+  var semanasDisponibles=Array.from(new Set(lista.map(function(p){return p.semana;}))).sort(function(a,b){return a-b;});
+  var mesesNombre=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  var filtrosHTML='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">'
+    +'<select onchange="_pm3ReprogSetFiltro(\'anio\',this.value)" style="flex:1;min-width:90px;padding:7px;border-radius:8px;border:1px solid #d1d5db;font-size:.78rem">'
+      +'<option value="">Todos los años</option>'
+      +añosDisponibles.map(function(a){return '<option value="'+a+'"'+(String(a)===String(f.anio)?' selected':'')+'>'+a+'</option>';}).join('')
+    +'</select>'
+    +'<select onchange="_pm3ReprogSetFiltro(\'mes\',this.value)" style="flex:1;min-width:110px;padding:7px;border-radius:8px;border:1px solid #d1d5db;font-size:.78rem">'
+      +'<option value="">Todos los meses</option>'
+      +mesesNombre.map(function(m,i){return '<option value="'+(i+1)+'"'+(String(i+1)===String(f.mes)?' selected':'')+'>'+m+'</option>';}).join('')
+    +'</select>'
+    +'<select onchange="_pm3ReprogSetFiltro(\'semana\',this.value)" style="flex:1;min-width:90px;padding:7px;border-radius:8px;border:1px solid #d1d5db;font-size:.78rem">'
+      +'<option value="">Todas las semanas</option>'
+      +semanasDisponibles.map(function(s){return '<option value="'+s+'"'+(String(s)===String(f.semana)?' selected':'')+'>Sem '+s+'</option>';}).join('')
+    +'</select>'
+    +'<select onchange="_pm3ReprogSetFiltro(\'origen\',this.value)" style="flex:1;min-width:130px;padding:7px;border-radius:8px;border:1px solid #d1d5db;font-size:.78rem">'
+      +'<option value="">Todos los orígenes</option>'
+      +'<option value="pm0204"'+(f.origen==='pm0204'?' selected':'')+'>Desde PM02/04</option>'
+      +'<option value="pm03"'+(f.origen==='pm03'?' selected':'')+'>Desde otra PM03</option>'
+      +'<option value="normal"'+(f.origen==='normal'?' selected':'')+'>PM03 normal (no ejecutada)</option>'
+    +'</select>'
+  +'</div>';
+
+  fDiv.innerHTML='<div style="background:#7f1d1d;color:#fff;border-radius:10px;padding:10px 14px;font-size:.88rem;font-weight:700">📅 PM03 por Reprogramar — '+filtradas.length+(filtradas.length!==lista.length?' de '+lista.length:'')+'</div>'
+    +filtrosHTML;
+
+  if(!filtradas.length){
+    lDiv.innerHTML='<div class="card text-center" style="padding:40px"><div style="font-size:48px">✅</div><div style="font-weight:700;margin-top:12px">Sin PM03 pendientes de reprogramar'+(lista.length?' con este filtro':'')+'</div></div>';
   } else {
-    lDiv.innerHTML=pm3Vencidas.map(function(p){
+    lDiv.innerHTML=filtradas.map(function(p){
       var esAdminOSuper=currentUser&&(currentUser.rol==='admin'||currentUser.rol==='super');
       // Determine reason for being here
       var razon='';
       if(p.motivoReprogramacion) razon='📝 '+p.motivoReprogramacion;
+      else if(p.estadoFlujo==='por_reprogramar'&&p.origenPM03) razon='🔗 Reprogramación generada desde PM03 '+p.origenPM03;
       else if(p.estadoFlujo==='por_reprogramar') razon='📋 Marcada manualmente para reprogramar';
+      else if(p.origenPM03) razon='🔗 Generada desde una actividad en rojo de PM03 '+p.origenPM03;
       else if(p.origenPM02||p.origenOT) razon='🔗 Originada desde '+(p.origenPM02||p.origenOT);
       else razon='⏰ No ejecutada antes del lunes 6:30am (Sem '+p.semana+')';
-      return '<div class="ot-card pm03" style="border-left:4px solid #dc2626;'+pm3BarraAvanceCSS(p)+'">'        +'<div style="display:flex;justify-content:space-between;margin-bottom:4px">'        +'<span style="font-size:11px;color:#dc2626;font-weight:700">'+pm3FolioHTML(p)+'</span>'        +'<span class="badge" style="background:#7f1d1d;color:#fff">Sem '+p.semana+'/'+(p.año||2026)+' — Vencida</span>'        +'</div>'        +'<div style="font-family:Nunito,sans-serif;font-size:15px;font-weight:800;margin:2px 0 4px">'+p.linea+'</div>'        +'<div style="font-size:12px;color:var(--txt2);margin-bottom:4px">'+(p.componente||p.actividad||'—').substring(0,50)+'</div>'        +'<div style="font-size:12px;color:#6b7280;margin-bottom:4px">👨‍🔧 '+(p.tecnicoNombre||'Sin asignar')+'</div>'        +'<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px;margin-bottom:8px;font-size:11px;color:#92400e;font-weight:600">'        +'💡 Razón: '+razon+'</div>'        +'<div style="margin-top:4px;display:flex;gap:6px">'        +'<button class="btn" onclick="event.stopPropagation();window._reprogDesdeLista=true;abrirReprogramarPM03(\''+p.id+'\')" style="flex:1;background:#f59e0b;color:#fff;border:none;font-size:12px;padding:8px;border-radius:8px">📅 Reprogramar</button>'        +'<button onclick="event.stopPropagation();window._fromReprogramar=true;showDetallePM03(\''+p.id+'\')" style="flex:1;background:#f1f5f9;border:1px solid #d1d5db;font-size:12px;padding:8px;border-radius:8px;cursor:pointer">👁️ Ver detalle</button>'        +(esAdminOSuper?'<div style="margin-top:6px;display:flex;gap:6px">'+'<button onclick="event.stopPropagation();window._cierreDesdeListaReprogramar=true;abrirCierrePM03(\''+p.id+'\')" style="flex:1;background:#1a3c5e;color:#fff;border:none;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🔒 Cerrar</button>'+'<button onclick="event.stopPropagation();adminEliminarPM03Prompt(\''+p.id+'\')" style="flex:1;background:#fff;color:#dc2626;border:1px solid #dc2626;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🗑️ Eliminar</button>'+'</div>':'')+'</div></div>';
+      return '<div class="ot-card pm03" style="border-left:4px solid #dc2626;'+pm3BarraAvanceCSS(p)+'">'        +'<div style="display:flex;justify-content:space-between;margin-bottom:4px">'        +'<span style="font-size:11px;color:#dc2626;font-weight:700">'+pm3FolioHTML(p)+'</span>'        +'<span class="badge" style="background:#7f1d1d;color:#fff">Sem '+p.semana+'/'+(p.año||2026)+' — Vencida</span>'        +'</div>'        +'<div style="font-size:11px;color:#6b7280;margin-bottom:2px">📅 Semana del '+p._fechaTxt+'</div>'        +'<div style="font-family:Nunito,sans-serif;font-size:15px;font-weight:800;margin:2px 0 4px">'+p.linea+'</div>'        +'<div style="font-size:12px;color:var(--txt2);margin-bottom:4px">'+(p.componente||p.actividad||'—').substring(0,50)+'</div>'        +'<div style="font-size:12px;color:#6b7280;margin-bottom:4px">👨‍🔧 '+(p.tecnicoNombre||'Sin asignar')+'</div>'        +'<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px;margin-bottom:8px;font-size:11px;color:#92400e;font-weight:600">'        +'💡 Razón: '+razon+'</div>'        +'<div style="margin-top:4px;display:flex;gap:6px">'        +'<button class="btn" onclick="event.stopPropagation();window._reprogDesdeLista=true;abrirReprogramarPM03(\''+p.id+'\')" style="flex:1;background:#f59e0b;color:#fff;border:none;font-size:12px;padding:8px;border-radius:8px">📅 Reprogramar</button>'        +'<button onclick="event.stopPropagation();window._fromReprogramar=true;showDetallePM03(\''+p.id+'\')" style="flex:1;background:#f1f5f9;border:1px solid #d1d5db;font-size:12px;padding:8px;border-radius:8px;cursor:pointer">👁️ Ver detalle</button>'        +(esAdminOSuper?'<div style="margin-top:6px;display:flex;gap:6px">'+'<button onclick="event.stopPropagation();window._cierreDesdeListaReprogramar=true;abrirCierrePM03(\''+p.id+'\')" style="flex:1;background:#1a3c5e;color:#fff;border:none;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🔒 Cerrar</button>'+'<button onclick="event.stopPropagation();adminEliminarPM03Prompt(\''+p.id+'\')" style="flex:1;background:#fff;color:#dc2626;border:1px solid #dc2626;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🗑️ Eliminar</button>'+'</div>':'')+'</div></div>';
     }).join('');
   }
-  showScreen('screen-ordenes');
 }
 
 // ================================================================
