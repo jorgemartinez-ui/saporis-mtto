@@ -657,7 +657,7 @@ function goBack(){
   } else if(backId==='screen-ordenes'&&window._pm3BackFn==='showPM03PorReprogramar'){
     window._pm3BackFn=null;
     window._fromReprogramar=false;
-    showPM03PorReprogramar();
+    _pm3ReprogVolver();
   } else if(backId==='screen-ordenes'&&window._protoBackFn==='showMenuProtocolosPM03'){
     // Desde "Protocolos existentes" o "PM03 por semana", regresar al submenú de
     // Protocolos en vez de saltar directo a la pantalla principal de la app.
@@ -755,6 +755,19 @@ function getISOWeekYear(d){
   d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));
   return d.getUTCFullYear();
 }
+// 2027-01-01 (reportado por Jorge, "Gestionar Plan PM03" sin nada para la
+// semana actual justo el día 1 de enero): currentWeek() ya regresaba bien la
+// semana ISO (53), pero currentYear() solo regresa el año de calendario de
+// hoy (2027) -- y esa semana 53 en realidad es del año ISO 2026 (su jueves
+// cae en diciembre). Cualquier lugar que junte currentWeek()+currentYear()
+// para etiquetar o comparar "la semana de hoy" queda con un par que no
+// existe (53/2027) durante los 1-4 días de cada año en que esto pasa, sin
+// coincidir con lo que ya existía de esa misma semana (guardado correctamente
+// como 53/2026). currentYear() NO se toca (se usa en muchos otros lados para
+// "el año de calendario", sin relación con semanas) -- esta función nueva es
+// solo para los lugares que de verdad necesitan el año ISO de la semana de
+// HOY, pareado con currentWeek().
+function currentYearISO(){ return getISOWeekYear(new Date()); }
 // Semana ISO siguiente/anterior a (anio,semana), con fecha real de por medio
 // (vía _fechaDeSemanaISO, definida más abajo) — a diferencia de "si pasa de
 // 52 brinca al 1 del año siguiente" (como hacía antes el código repetido en
@@ -877,8 +890,9 @@ function renderMenu(){
     var desc = document.getElementById('pm03-menu-desc');
     if(!desc) return;
     var sw = currentWeek();
-    var totalSem = PM03_PLAN.filter(function(p){ return p.semana===sw&&p.año===currentYear(); }).length;
-    var ejec = PM03_PLAN.filter(function(p){ return p.semana===sw&&p.año===currentYear()&&p.estado==='cerrada'; }).length;
+    var swAnio = currentYearISO();
+    var totalSem = PM03_PLAN.filter(function(p){ return p.semana===sw&&p.año===swAnio; }).length;
+    var ejec = PM03_PLAN.filter(function(p){ return p.semana===sw&&p.año===swAnio&&p.estado==='cerrada'; }).length;
     desc.innerHTML = 'Sem '+sw+': '+ejec+'/'+totalSem+' ejec.';
   }, 300);
   // Agregar botón Mejoras al menú operador si no existe
@@ -1510,7 +1524,7 @@ function guardarOT(){
     conciliadoConNombre:'',
     pendienteAsignacion:esRolAnormalidad()&&pmTipo==='PM02',
     levantadoPor:(currentUser.rol==='super'&&pmState.tecnicoAsignado)?( pmState.tecnicoNombre||currentUser.nombre):currentUser.nombre,levantadoId:(currentUser.rol==='super'&&pmState.tecnicoAsignado)?pmState.tecnicoAsignado:currentUser.id,rolLevantador:(currentUser.rol==='super'&&pmState.tecnicoAsignado)?'tecnico':currentUser.rol,
-    ts:pmState._tsOrden||Date.now(),horaCreacion:pmState._tsOrden?new Date(pmState._tsOrden).toISOString():new Date().toISOString(),estado:(pmState.resuelta?'cerrada':'abierta'),semana:pmState._semOrden||currentWeek(),año:pmState._añoOrden||currentYear(),
+    ts:pmState._tsOrden||Date.now(),horaCreacion:pmState._tsOrden?new Date(pmState._tsOrden).toISOString():new Date().toISOString(),estado:(pmState.resuelta?'cerrada':'abierta'),semana:pmState._semOrden||currentWeek(),año:pmState._añoOrden||currentYearISO(),
     colorOT:pmTipo==='PM02'?(esRolAnormalidad()?'rojo':(pmState.colorOT||null)):null,
     horaInicioTrabajo:pmState.horaInicioTrabajo||null,
     horaFinTrabajo:pmState.horaFinTrabajo||null,
@@ -1530,7 +1544,7 @@ function guardarOT(){
     CONSUMO_REF=CONSUMO_REF||[];
     _refs.forEach(function(ref,ri){
       if(!ref||!ref.nombre) return;
-      var consumoRow={id:'CONS-'+Date.now()+'-'+ri,ts:Date.now(),ot_id:id,linea:ot.linea||'',area:ot.area||'',tecnico:currentUser.nombre,refacciones:ref.nombre,nombre:ref.nombre,cantidad:ref.cantidad||1,estado:'levantada',semana:currentWeek(),anio:currentYear()};
+      var consumoRow={id:'CONS-'+Date.now()+'-'+ri,ts:Date.now(),ot_id:id,linea:ot.linea||'',area:ot.area||'',tecnico:currentUser.nombre,refacciones:ref.nombre,nombre:ref.nombre,cantidad:ref.cantidad||1,estado:'levantada',semana:currentWeek(),anio:currentYearISO()};
       CONSUMO_REF.push(consumoRow);
       saveDB('consumo_ref',CONSUMO_REF);
       supaFetch('consumo_refacciones','POST',consumoRow,'').catch(function(){});
@@ -1738,7 +1752,7 @@ function guardarAtencion(){
     tecnicoAsignado:currentUser.id,tecnicoNombre:currentUser.nombre,
     levantadoPor:nombreEfectivo(),levantadoId:currentUser.id,
     ts:Date.now(),fecha:atencionState.fecha||todayStr(),esAtencion:true,turno:getTurno(),
-    estado:'cerrada',semana:currentWeek(),año:currentYear(),
+    estado:'cerrada',semana:currentWeek(),año:currentYearISO(),
     horaLlamado:atencionState.horaLlamado,horaInicio:atencionState.horaInicio,horaEntrega:atencionState.horaEntrega,
     tiempoRespuesta:tr,mttr,
     liderPM04:atencionState.liderPM04||null,
@@ -1748,7 +1762,7 @@ function guardarAtencion(){
     historialReasignacion:[],historialModificacion:[]
   };
   ORDENES.push(ot);saveDB('ordenes',ORDENES);saveOrdenSupa(ot);
-  if(atencionState.refacciones){CONSUMO_REF.push({ts:Date.now(),otId:id,tecnico:currentUser.nombre,descripcion:atencionState.refacciones,semana:currentWeek(),año:currentYear()});saveDB('consumo_ref',CONSUMO_REF);}
+  if(atencionState.refacciones){CONSUMO_REF.push({ts:Date.now(),otId:id,tecnico:currentUser.nombre,descripcion:atencionState.refacciones,semana:currentWeek(),año:currentYearISO()});saveDB('consumo_ref',CONSUMO_REF);}
   _standbyFinalizarUsados(id);
   showAlert('✅ Atención registrada: '+id);goMenu();
   // Reset slot y limpiar localStorage
@@ -2477,7 +2491,7 @@ function confirmarCierre(){
       var cant=r.cantidad||1;
       var ref=REFACCIONES.find(function(x){return x.codigo===r.nombre||(x.descripcion||'').toLowerCase().includes(r.nombre.toLowerCase());});
       if(ref&&ref.cantidad>0) ref.cantidad=Math.max(0,ref.cantidad-cant);
-      CONSUMO_REF.push({ts:Date.now(),otId:otCerrandoId,tecnico:currentUser.nombre,codigo:r.nombre,descripcion:r.nombre,cantidad:cant,semana:currentWeek(),año:currentYear()});
+      CONSUMO_REF.push({ts:Date.now(),otId:otCerrandoId,tecnico:currentUser.nombre,codigo:r.nombre,descripcion:r.nombre,cantidad:cant,semana:currentWeek(),año:currentYearISO()});
     });
     saveDB('refacciones',REFACCIONES);saveDB('consumo_ref',CONSUMO_REF);
   }
@@ -2492,7 +2506,7 @@ function confirmarCierre(){
       tecnico:currentUser.nombre,
       refacciones:refsStr,
       semana:currentWeek(),
-      año:currentYear()
+      año:currentYearISO()
     };
     CONSUMO_REF.push(consumoRow);
     saveDB('consumo_ref',CONSUMO_REF);
@@ -2695,7 +2709,7 @@ function showConsultaOT(){
         + Array.from({length:52},function(_,i){return '<option value="'+(i+1)+'"'+(i+1===currentWeek()?' selected':'')+'>Sem '+(i+1)+'</option>';}).join('')
         + '</select></div>'
         + '<div style="flex:1;min-width:70px"><label class="form-label">Año</label><select class="form-control" id="filtro-año-consulta" onchange="filtrarOrdenes()" style="padding:8px">'
-        + [2025,2026,2027,2028,2029,2030,2031,2032,2033,2034,2035,2036].map(function(a){return '<option value="'+a+'"'+(a===currentYear()?' selected':'')+'>'+a+'</option>';}).join('')
+        + [2025,2026,2027,2028,2029,2030,2031,2032,2033,2034,2035,2036].map(function(a){return '<option value="'+a+'"'+(a===currentYearISO()?' selected':'')+'>'+a+'</option>';}).join('')
         + '</select></div>'
         + '<div style="flex:1;min-width:55px"><label class="form-label">Día</label><select class="form-control" id="filtro-dia-consulta" onchange="filtrarOrdenes()" style="padding:8px"><option value="">Todos</option>'
         + Array.from({length:31},function(_,i){return '<option value="'+(i+1)+'"'+(i+1===new Date().getDate()?' selected':'')+'>'+( i+1)+'</option>';}).join('')
@@ -2720,7 +2734,7 @@ var _pm3MultiSel   = {}; // {id: true}
 
 function showPM03Filtros(){
   _pm3FiltroSem  = currentWeek();
-  _pm3FiltroAnio = currentYear();
+  _pm3FiltroAnio = currentYearISO();
   _pm3FiltroMes  = 0;
   renderPM03();
 }
@@ -2733,7 +2747,7 @@ function showPM03Filtros(){
 // el filtro de Mes, igual que ya hacía el select de Semana.
 function _pm3MoverSemana(delta){
   var semBase=_pm3FiltroSem||currentWeek();
-  var anioBase=_pm3FiltroAnio||currentYear();
+  var anioBase=_pm3FiltroAnio||currentYearISO();
   var _mov=delta>=0?_semanaSiguiente(anioBase,semBase):_semanaAnterior(anioBase,semBase);
   _pm3FiltroSem=_mov.semana;
   _pm3FiltroAnio=_mov.anio;
@@ -2748,7 +2762,7 @@ function renderPM03(){
   var isAdmin=r==='admin'||r==='super';
   var isTec=r==='tecnico';
   var sw  = _pm3FiltroSem  || currentWeek();
-  var año = _pm3FiltroAnio || currentYear();
+  var año = _pm3FiltroAnio || currentYearISO();
   var semsUsar = _pm3FiltroMes>0 ? getWeeksInMonth(año,_pm3FiltroMes) : [sw];
   if(!window._pm3FiltroEstado) window._pm3FiltroEstado='todas';
   if(!window._pm3FiltroTec)    window._pm3FiltroTec='';
@@ -3132,7 +3146,11 @@ function _pm3VentanaRango(meses){
   desde.setMonth(desde.getMonth()-meses);
   var hasta=new Date(hoy.getFullYear(),hoy.getMonth(),hoy.getDate());
   hasta.setMonth(hasta.getMonth()+meses);
-  return {anioDesde:desde.getFullYear(),semDesde:getWeekNumber(desde),anioHasta:hasta.getFullYear(),semHasta:getWeekNumber(hasta)};
+  // 2027-01-01: anioDesde/anioHasta deben ser el AÑO ISO de desde/hasta (no
+  // el año de calendario vía getFullYear()), porque se comparan/empatan con
+  // semDesde/semHasta que sí son semana ISO (getWeekNumber) -- mismo bug que
+  // currentYear()/currentWeek() pero para estas fechas desplazadas.
+  return {anioDesde:getISOWeekYear(desde),semDesde:getWeekNumber(desde),anioHasta:getISOWeekYear(hasta),semHasta:getWeekNumber(hasta)};
 }
 // Filtro PostgREST equivalente a "anio/semana entre estos límites" -- cuando
 // la ventana cruza un cambio de año se reparte en un or=() por año.
@@ -4044,7 +4062,7 @@ function abrirCierrePM03(id){
     +'<button onclick="pm3CancelarLimpiar(\''+id+'\')" style="flex:1;min-width:120px;padding:12px;background:#fef2f2;color:#7f1d1d;border:none;border-radius:11px;font-size:.82rem;font-weight:700;cursor:pointer">🗑️ Cancelar y Limpiar</button>'
     +'<button onclick="var m=document.getElementById(\'modal-cierre-pm03\');if(m)m.remove()" style="flex:1;min-width:80px;padding:12px;background:#f3f4f6;border:none;border-radius:11px;font-size:.82rem;cursor:pointer">Cerrar</button>'
     +'<button onclick="pm3AgregarFotos(\''+id+'\')" style="flex:1;min-width:80px;padding:12px;background:#0891b2;color:#fff;border:none;border-radius:11px;font-size:.82rem;font-weight:700;cursor:pointer">📷 Fotos</button>'
-    +'<button onclick="confirmarCierrePM03(\''+id+'\')" style="flex:2;min-width:140px;padding:13px;background:#16a34a;color:#fff;border:none;border-radius:11px;font-size:.95rem;font-weight:700;cursor:pointer">✅ Guardar y Firmar</button>'
+    +'<button id="pm3-btn-guardar" onclick="confirmarCierrePM03(\''+id+'\')" style="flex:2;min-width:140px;padding:13px;background:#16a34a;color:#fff;border:none;border-radius:11px;font-size:.95rem;font-weight:700;cursor:pointer">✅ Guardar y Firmar</button>'
     +'</div>'
     +'</div>';
 
@@ -4246,7 +4264,7 @@ function confirmarCierrePM03(id){
           actividad:'[Reprogramar] '+a.desc,
           area:p.area||'productiva',
           semana:null,
-          año:currentYear(),
+          año:currentYearISO(),
           tecnicoId:null,
           tecnicoNombre:null,
           estado:'abierta',
@@ -4350,34 +4368,57 @@ function confirmarCierrePM03(id){
   }
 
   saveDB('pm03_plan',PM03_PLAN);
-  savePM03Supa(p);
   _bombaAlCerrarPM03(id);
   _standbyFinalizarUsados(id);
   // Limpiar usuario seleccionado por super
   window._superCierraPor=null;
-  var m=document.getElementById('modal-cierre-pm03');if(m)m.remove();
 
-  var msg='✅ PM03 cerrada y firmada';
-  if(pm02GeneradasIds.length) msg+=' — '+pm02GeneradasIds.length+' PM03 generadas (actividades reprogramadas) en Por Asignar';
-  showAlert(msg);
+  // 2026-12-31 (reportado por Jorge/Mauricio: "me manda el mensaje verde pero
+  // no se guarda"): antes se mostraba "PM03 cerrada y firmada" y se cerraba
+  // el modal de inmediato, sin esperar la confirmación real de Supabase -- si
+  // el guardado fallaba (sin internet, o alguien más modificó esta misma
+  // PM03 justo antes), el aviso de error llegaba después, por separado,
+  // cuando ya se había cambiado de pantalla, y era muy fácil no verlo nunca.
+  // Ahora se espera la respuesta real antes de festejar: el botón se
+  // deshabilita con "Guardando..." y el modal solo se cierra/navega si de
+  // verdad se guardó. savePM03Supa ya muestra su propio aviso específico
+  // (rojo, de conflicto o de sin conexión) cuando falla -- aquí solo se
+  // refuerza dejando el modal abierto (con su mensaje de error propio) para
+  // que no se pierda ese contexto ni lo que ya se había llenado.
+  var _btnGuardar=document.getElementById('pm3-btn-guardar');
+  if(_btnGuardar){_btnGuardar.disabled=true;_btnGuardar.textContent='⏳ Guardando...';}
 
-  // Mostrar opción de generar PM03 de seguimiento si todo quedó completado
-  if(!pm02GeneradasIds.length){
-    var modalSeg=document.createElement('div');
-    modalSeg.id='modal-seg-pm03';
-    modalSeg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center';
-    modalSeg.innerHTML='<div style="background:#fff;border-radius:20px 20px 0 0;padding:24px 20px 32px;width:100%;max-width:480px">'
-      +'<div style="width:40px;height:4px;background:#e5e7eb;border-radius:2px;margin:0 auto 16px"></div>'
-      +'<div style="font-size:16px;font-weight:800;color:#1a3c5e;margin-bottom:6px">✅ Protocolo completado</div>'
-      +'<div style="font-size:13px;color:#6b7280;margin-bottom:16px">¿Deseas generar una PM03 de seguimiento ligada a este protocolo?</div>'
-      +'<button onclick="document.getElementById(\'modal-seg-pm03\').remove();abrirDialogoSeguimientoPM03(\''+id+'\')" style="width:100%;padding:13px;background:#1a3c5e;color:#fff;border:none;border-radius:11px;font-weight:700;cursor:pointer;margin-bottom:8px">➕ Generar PM03 de seguimiento</button>'
-      +'<button onclick="document.getElementById(\'modal-seg-pm03\').remove();_pm03CierreVolver(\''+id+'\')" style="width:100%;padding:13px;background:#f3f4f6;border:none;border-radius:11px;cursor:pointer">No, continuar</button>'
-      +'</div>';
-    document.body.appendChild(modalSeg);
-  } else {
-    _pm03CierreVolver(id);
-  }
-  if(document.getElementById('screen-pm03')) setTimeout(renderPM03,100);
+  savePM03Supa(p).then(function(resultado){
+    if(!resultado){
+      if(_btnGuardar){_btnGuardar.disabled=false;_btnGuardar.textContent='✅ Guardar y Firmar';}
+      pm3ShowError('No se pudo guardar en el servidor. Tu información sigue aquí, sin perderse -- revisa tu conexión e inténtalo de nuevo.');
+      return;
+    }
+
+    var m=document.getElementById('modal-cierre-pm03');if(m)m.remove();
+
+    var msg='✅ PM03 cerrada y firmada';
+    if(pm02GeneradasIds.length) msg+=' — '+pm02GeneradasIds.length+' PM03 generadas (actividades reprogramadas) en Por Asignar';
+    showAlert(msg);
+
+    // Mostrar opción de generar PM03 de seguimiento si todo quedó completado
+    if(!pm02GeneradasIds.length){
+      var modalSeg=document.createElement('div');
+      modalSeg.id='modal-seg-pm03';
+      modalSeg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center';
+      modalSeg.innerHTML='<div style="background:#fff;border-radius:20px 20px 0 0;padding:24px 20px 32px;width:100%;max-width:480px">'
+        +'<div style="width:40px;height:4px;background:#e5e7eb;border-radius:2px;margin:0 auto 16px"></div>'
+        +'<div style="font-size:16px;font-weight:800;color:#1a3c5e;margin-bottom:6px">✅ Protocolo completado</div>'
+        +'<div style="font-size:13px;color:#6b7280;margin-bottom:16px">¿Deseas generar una PM03 de seguimiento ligada a este protocolo?</div>'
+        +'<button onclick="document.getElementById(\'modal-seg-pm03\').remove();abrirDialogoSeguimientoPM03(\''+id+'\')" style="width:100%;padding:13px;background:#1a3c5e;color:#fff;border:none;border-radius:11px;font-weight:700;cursor:pointer;margin-bottom:8px">➕ Generar PM03 de seguimiento</button>'
+        +'<button onclick="document.getElementById(\'modal-seg-pm03\').remove();_pm03CierreVolver(\''+id+'\')" style="width:100%;padding:13px;background:#f3f4f6;border:none;border-radius:11px;cursor:pointer">No, continuar</button>'
+        +'</div>';
+      document.body.appendChild(modalSeg);
+    } else {
+      _pm03CierreVolver(id);
+    }
+    if(document.getElementById('screen-pm03')) setTimeout(renderPM03,100);
+  });
 }
 
 // Antes de generar la PM03 de seguimiento (caso sin protocolo, donde no hay
@@ -4425,7 +4466,7 @@ function generarPM03Seguimiento(origenId,motivo){
     actividad:motivoTxt?'[Reprogramar] '+motivoTxt:('Seguimiento — '+p.actividad),
     area:p.area||'productiva',
     semana:null,
-    año:currentYear(),
+    año:currentYearISO(),
     tecnicoId:null,
     tecnicoNombre:null,
     estado:'abierta',
@@ -4555,7 +4596,7 @@ function guardarInspeccion(){
   if(!inspeccionActual.momentoInspeccion){showAlert('Selecciona inicio o medio turno','error');return;}
   const incompletos=inspeccionActual.puntos.filter(p=>!p.estado).length;
   if(incompletos>0){if(!confirm(`Hay ${incompletos} punto(s) sin revisar. ¿Deseas guardar de todas formas?`))return;}
-  inspeccionActual.estado='cerrada';inspeccionActual.tsCierre=Date.now();inspeccionActual.semana=currentWeek();inspeccionActual.año=currentYear();inspeccionActual.tecnico=currentUser.nombre;inspeccionActual.tecnicoNombre=currentUser.nombre;inspeccionActual.tecnicoId=currentUser.id;inspeccionActual.levantadoPor=currentUser.nombre;
+  inspeccionActual.estado='cerrada';inspeccionActual.tsCierre=Date.now();inspeccionActual.semana=currentWeek();inspeccionActual.año=currentYearISO();inspeccionActual.tecnico=currentUser.nombre;inspeccionActual.tecnicoNombre=currentUser.nombre;inspeccionActual.tecnicoId=currentUser.id;inspeccionActual.levantadoPor=currentUser.nombre;
   inspeccionActual.tsFin=fmtTime(Date.now());
   const idx=INSPECCIONES.findIndex(i=>i.id===inspeccionActual.id);
   if(idx>=0)INSPECCIONES[idx]=inspeccionActual;else INSPECCIONES.push(inspeccionActual);
@@ -4591,7 +4632,7 @@ function guardarInspeccion(){
     horaCreacion:new Date().toISOString(),
     estado:'cerrada', // Inspecciones siempre cerradas
     semana:currentWeek(),
-    año:currentYear(),
+    año:currentYearISO(),
     colorOT:rojo2>0?'rojo':'azul',
     observacionesCierre:'Inspeccion: '+verde2+' verde, '+rojo2+' rojo, '+na2+' no aplica. '+pct2+'% cumplimiento.',
     horasCierre:parseFloat(((inspeccionActual.tsCierre-inspeccionActual.tsInicio)/3600000).toFixed(2))||0,
@@ -4670,10 +4711,10 @@ function renderKPIs(modo,kpiSem,kpiAño){
   var cont=document.getElementById('kpis-content');
   if(!cont)return;
   var sw=typeof kpiSem==='number'?kpiSem:currentWeek();
-  var ano=kpiAño||currentYear();
+  var ano=kpiAño||currentYearISO();
   var todoElAnio=(kpiSem===0||kpiSem===''||kpiSem===null||kpiSem===undefined);
   var todoElAño=(kpiAño===0||kpiAño==='0'||kpiAño===null||kpiAño===undefined);
-  if(todoElAño){ano=currentYear();} // default to current year if all
+  if(todoElAño){ano=currentYearISO();} // default to current year if all
 
   // sw puede ser número (semana), 0 (todo el año), o array (múltiples semanas de un mes)
   var swArr = Array.isArray(sw) ? sw : null;
@@ -4744,7 +4785,7 @@ function renderKPIs(modo,kpiSem,kpiAño){
   var pm03Total=pm03List.length;
   // Para semana actual: usar día de hoy. Para semana pasada: usar día 5 (sábado = semana completa)
   var semanaSeleccionada = swNum||sw;
-  var esSemanaActual = (semanaSeleccionada===currentWeek()&&ano===currentYear());
+  var esSemanaActual = (semanaSeleccionada===currentWeek()&&ano===currentYearISO());
   var hoy=new Date();
   var diaSem=esSemanaActual?(hoy.getDay()===0?5:Math.min(hoy.getDay()-1,5)):5;
   var dias=['Lun','Mar','Mie','Jue','Vie','Sab'];
@@ -5032,7 +5073,7 @@ function renderKPIs(modo,kpiSem,kpiAño){
     var elC=document.getElementById('chart-comp8');
     if(elC&&window.Chart){
       var mesSel7=parseInt(document.getElementById('kpi-mes-sel')?.value)||new Date().getMonth()+1;
-      var ano7=parseInt(document.getElementById('kpi-año-sel')?.value)||currentYear();
+      var ano7=parseInt(document.getElementById('kpi-año-sel')?.value)||currentYearISO();
       var sems7=getWeeksInMonth(ano7,mesSel7);
       if(!sems7||!sems7.length) sems7=getUltimas8Semanas().map(function(s){return s.sem;});
       new Chart(elC,{type:'bar',data:{labels:sems7.map(function(s){return 'Sem '+s;}),datasets:[
@@ -5228,7 +5269,7 @@ function renderKPIs(modo,kpiSem,kpiAño){
     // KPI 11: Gasto por Mes — barras por mes del año
     var gMesEl=document.getElementById('chart-gasto-mes');
     if(gMesEl&&window.Chart){
-      var ano11=parseInt(document.getElementById('kpi-año-sel')?.value)||currentYear();
+      var ano11=parseInt(document.getElementById('kpi-año-sel')?.value)||currentYearISO();
       var META_MES=400000;
       var meses11=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
       var gastoMes=meses11.map(function(m,mi){
@@ -5274,7 +5315,7 @@ function renderKPIs(modo,kpiSem,kpiAño){
 
 function getUltimas8Semanas(){
   var r=[];
-  var w={semana:currentWeek(),anio:currentYear()};
+  var w={semana:currentWeek(),anio:currentYearISO()};
   r.unshift({sem:w.semana,año:w.anio});
   for(var i=0;i<7;i++){ w=_semanaAnterior(w.anio,w.semana); r.unshift({sem:w.semana,año:w.anio}); }
   return r;
@@ -5604,6 +5645,13 @@ function renderAdminTab(tab){
   else if(tab==='roles')renderAdminRoles(cont);
 }
 function renderAdminUs(cont){
+  // 2026-12-31 (reportado por Jorge: "solo me permite escribir una letra"):
+  // el oninput del buscador reconstruye TODO el contenedor con innerHTML, lo
+  // que destruye y recrea el <input> en cada tecla y le quita el foco. Se
+  // guarda aquí si el buscador tenía el foco (y en qué posición del texto)
+  // para devolvérselo abajo, después de reconstruir el HTML.
+  var _teniaFocoBusq=document.activeElement&&document.activeElement.id==='usr-busqueda-input';
+  var _caretBusq=_teniaFocoBusq?document.activeElement.selectionStart:null;
   var busq=(window._usrBusq||'').toLowerCase();
   var rolFil=window._usrRolFil||'';
   var totalUs=USERS.filter(function(u){return u.rol!=='super';}).length;
@@ -5638,7 +5686,7 @@ function renderAdminUs(cont){
         +'<div class="card-title">👥 Usuarios ('+usersVisible.length+' de '+totalUs+')</div>'
       +'</div>'
       +'<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">'
-        +'<input type="text" class="form-control" placeholder="🔍 Buscar nombre o usuario..." value="'+(window._usrBusq||'')+'" oninput="window._usrBusq=this.value;renderAdminUs(document.getElementById(\'admin-content\'))" style="flex:2;min-width:150px;padding:8px">'
+        +'<input type="text" id="usr-busqueda-input" class="form-control" placeholder="🔍 Buscar nombre o usuario..." value="'+(window._usrBusq||'')+'" oninput="window._usrBusq=this.value;renderAdminUs(document.getElementById(\'admin-content\'))" style="flex:2;min-width:150px;padding:8px">'
         +'<select class="form-control" onchange="window._usrRolFil=this.value;renderAdminUs(document.getElementById(\'admin-content\'))" style="flex:1;min-width:120px;padding:8px">'
           +'<option value="">Todos los roles</option>'
           +roleFilterOpts
@@ -5690,6 +5738,14 @@ function renderAdminUs(cont){
       +'</div>'
     +'</div>'
     ):'');
+
+  if(_teniaFocoBusq){
+    var _inpBusq=document.getElementById('usr-busqueda-input');
+    if(_inpBusq){
+      _inpBusq.focus();
+      try{_inpBusq.setSelectionRange(_caretBusq,_caretBusq);}catch(e){}
+    }
+  }
 }
 
 function verLogSesiones(){
@@ -6708,7 +6764,7 @@ function filtrarOrdenes(){
   const levF=document.getElementById('filtro-levantado')?.value||'';
   const semConsulta=parseInt(document.getElementById('filtro-semana-consulta')?.value)||0;
   const mesConsulta=parseInt(document.getElementById('filtro-mes-consulta')?.value)||0;
-  const añoConsulta=parseInt(document.getElementById('filtro-año-consulta')?.value)||currentYear();
+  const añoConsulta=parseInt(document.getElementById('filtro-año-consulta')?.value)||currentYearISO();
   const semsConsultaMes=(mesConsulta>0&&!semConsulta)?getWeeksInMonth(añoConsulta,mesConsulta):null;
   // Convertir PM03 a formato compatible con ORDENES para mostrar en Consultar.
   // Las PM03 se pre-generan hasta 10 años adelante (ver _crearActividadPlanConSerie/
@@ -6719,9 +6775,9 @@ function filtrarOrdenes(){
   // representen trabajo pendiente de verdad. Se quedan en PM03_PLAN/Supabase igual,
   // solo se excluyen de ESTA pantalla hasta que su semana ya haya llegado.
   var pm3PlanVigente = PM03_PLAN.filter(function(p){
-    var anio=p.año||currentYear();
-    if(anio<currentYear()) return true;
-    if(anio===currentYear()) return p.semana<=currentWeek();
+    var anio=p.año||currentYearISO();
+    if(anio<currentYearISO()) return true;
+    if(anio===currentYearISO()) return p.semana<=currentWeek();
     return false;
   });
   var pm3Lista = pm3PlanVigente.map(function(p){
@@ -6738,8 +6794,8 @@ function filtrarOrdenes(){
   });
   let lista=[...ORDENES,...pm3Lista].sort((a,b)=>b.ts-a.ts);
   // Aplicar filtro de semana/mes
-  if(semsConsultaMes) lista=lista.filter(o=>semsConsultaMes.includes(o.semana)&&(o.año||currentYear())===añoConsulta);
-  else if(semConsulta) lista=lista.filter(o=>o.semana===semConsulta&&(o.año||currentYear())===añoConsulta);
+  if(semsConsultaMes) lista=lista.filter(o=>semsConsultaMes.includes(o.semana)&&(o.año||currentYearISO())===añoConsulta);
+  else if(semConsulta) lista=lista.filter(o=>o.semana===semConsulta&&(o.año||currentYearISO())===añoConsulta);
   // Filtro por día con corte 6:30am a 6:30am
   var diaConsulta=parseInt(document.getElementById('filtro-dia-consulta')?.value)||0;
   if(diaConsulta>0){
@@ -6902,7 +6958,7 @@ function calcularTiempoJustificado(){
   const hoy=new Date();
   function enPer(o){const d=new Date(o.ts||o.cerradaTs||0);
     if(per==='hoy')return d.toDateString()===hoy.toDateString();
-    if(per==='semana')return getWeekNumber(d)===currentWeek()&&d.getFullYear()===currentYear();
+    if(per==='semana')return getWeekNumber(d)===currentWeek()&&getISOWeekYear(d)===currentYearISO();
     if(per==='mes')return d.getMonth()===hoy.getMonth()&&d.getFullYear()===currentYear();
     return d.getFullYear()===currentYear();}
   const tecs=getTecnicos();
@@ -6986,7 +7042,7 @@ function aplicarFiltrosPendientes(){
   const tecFiltro=document.getElementById('fpen-tecnico')?.value||'';
   const semFiltro=parseInt(document.getElementById('fp-semana')?.value)||0;
   const mesFiltro=parseInt(document.getElementById('fp-mes')?.value)||0;
-  const añoFiltro=parseInt(document.getElementById('fp-año')?.value)||currentYear();
+  const añoFiltro=parseInt(document.getElementById('fp-año')?.value)||currentYearISO();
   // Calcular semanas del mes si se seleccionó mes y no semana específica
   const semsDelMes = (mesFiltro>0&&!semFiltro) ? getWeeksInMonth(añoFiltro,mesFiltro) : null;
   // Sin semana ni mes elegidos (vista por defecto): no mostrar PM03 de semanas
@@ -7011,8 +7067,8 @@ function aplicarFiltrosPendientes(){
   if(filtrosPend.prio!=='todas') ots=ots.filter(o=>o.prioridad===filtrosPend.prio);
   if(filtrosPend.anom&&filtrosPend.anom!=='todas') ots=ots.filter(o=>o.tipoAnormalidad===filtrosPend.anom);
   if(tecFiltro) ots=ots.filter(o=>o.tecnicoAsignado===tecFiltro);
-  if(semsDelMes) ots=ots.filter(o=>semsDelMes.includes(o.semana)&&(o.año||currentYear())===añoFiltro);
-  else if(semFiltro>0) ots=ots.filter(o=>o.semana===semFiltro&&(o.año||currentYear())===añoFiltro);
+  if(semsDelMes) ots=ots.filter(o=>semsDelMes.includes(o.semana)&&(o.año||currentYearISO())===añoFiltro);
+  else if(semFiltro>0) ots=ots.filter(o=>o.semana===semFiltro&&(o.año||currentYearISO())===añoFiltro);
 
   let pm03List=[];
   if(filtrosPend.tipo==='todas'||filtrosPend.tipo==='PM03'){
@@ -7020,7 +7076,7 @@ function aplicarFiltrosPendientes(){
     pm03List=[...PM03_PLAN].filter(p=>{
       if(p.año!==añoFiltro) return false;
       if(p.estado==='reprogramada') return false; // ya tiene su PM03 nueva en otra semana
-      if(soloDefecto&&añoFiltro===currentYear()&&p.semana>currentWeek()) return false;
+      if(soloDefecto&&añoFiltro===currentYearISO()&&p.semana>currentWeek()) return false;
       if(semsDelMes&&!semsDelMes.includes(p.semana)) return false;
       if(!semsDelMes&&semFiltro>0&&p.semana!==semFiltro) return false;
       if(r==='tecnico'&&p.tecnicoId!==currentUser.id&&p.responsableAreaId!==currentUser.id) return false;
@@ -7555,7 +7611,7 @@ function renderMisOrdenes(){
         </select></div>
       <div style="flex:1;min-width:80px"><label style="font-size:12px;font-weight:700;color:var(--txt2);display:block;margin-bottom:4px">Año</label>
         <select class="form-control" id="fp-año" onchange="aplicarFiltrosPendientes()" style="padding:8px 12px">
-          ${años.map(a=>`<option value="${a}" ${a===currentYear()?'selected':''}>${a}</option>`).join('')}
+          ${años.map(a=>`<option value="${a}" ${a===currentYearISO()?'selected':''}>${a}</option>`).join('')}
         </select></div>
       <div style="flex:1;min-width:140px"><label style="font-size:12px;font-weight:700;color:var(--txt2);display:block;margin-bottom:4px">Tipo de anormalidad</label>
         <select class="form-control" id="fp-anom" onchange="filtrosPend.anom=this.value;aplicarFiltrosPendientes()" style="padding:8px 12px">
@@ -8086,7 +8142,7 @@ function _escalarCorreccionesTemporales(){
 
   if(!pm3Temporales.length) return;
 
-  var _sigTmp=_semanaSiguiente(currentYear(),currentWeek());
+  var _sigTmp=_semanaSiguiente(currentYearISO(),currentWeek());
   var semSiguiente=_sigTmp.semana;
   var añoSig=_sigTmp.anio;
 
@@ -8103,7 +8159,7 @@ function _escalarCorreccionesTemporales(){
 
     // Si la semana asignada ya pasó o no tiene semana, reprogramar a próxima semana
     var semActual=currentWeek();
-    if(!p.semana||p.semana<semActual||(p.semana===semActual&&p.año<currentYear())){
+    if(!p.semana||p.semana<semActual||(p.semana===semActual&&p.año<currentYearISO())){
       p.semana=semSiguiente;
       p.año=añoSig;
       p._editadoTs=Date.now();
@@ -8480,7 +8536,7 @@ function saveOrdenSupa(o){
     tecnico_nombre:o.tecnicoNombre||null,
     levantado_por:o.levantadoPor||'', levantado_id:o.levantadoId||'',
     estado:o.estado||'abierta', color_ot:o.colorOT||null,
-    semana:o.semana||currentWeek(), anio:o.año||o.anio||currentYear(), ts:o.ts||Date.now(),
+    semana:o.semana||currentWeek(), anio:o.año||o.anio||currentYearISO(), ts:o.ts||Date.now(),
     observaciones_cierre:o.observacionesCierre||null,
     horas_cierre:o.horasCierre||0,
     hora_inicio_trabajo:o.horaInicioTrabajo||null,
@@ -8746,7 +8802,7 @@ function initKPISelectors(){
   var mesSel=document.getElementById('kpi-mes-sel');
   if(!semSel||!añoSel)return;
   var años=[2025,2026,2027,2028,2029,2030,2031,2032,2033,2034,2035,2036];
-  añoSel.innerHTML='<option value="0">Todos los años</option>'+años.map(function(a){return '<option value="'+a+'"'+(a===currentYear()?' selected':'')+'>'+a+'</option>';}).join('');
+  añoSel.innerHTML='<option value="0">Todos los años</option>'+años.map(function(a){return '<option value="'+a+'"'+(a===currentYearISO()?' selected':'')+'>'+a+'</option>';}).join('');
   var semOpts='<option value="0">Todas las semanas</option><option value="">Actual (Sem '+currentWeek()+')</option>';
   for(var i=1;i<=52;i++){
     semOpts+='<option value="'+i+'"'+(i===currentWeek()?' selected':'')+'>Sem '+i+'</option>';
@@ -8766,7 +8822,7 @@ function reloadKPIs(){
   var mesSel = document.getElementById('kpi-mes-sel');
   var semRaw = semSel ? semSel.value : '';
   var mesVal = mesSel ? parseInt(mesSel.value)||0 : 0;
-  var año    = añoSel ? (parseInt(añoSel.value)||currentYear()) : currentYear();
+  var año    = añoSel ? (parseInt(añoSel.value)||currentYearISO()) : currentYearISO();
   // Si se seleccionó un mes, convertir a semanas del mes
   if(mesVal > 0){
     var sems = getWeeksInMonth(año, mesVal);
@@ -10341,7 +10397,7 @@ async function mejGuardar(){
       horaCreacion: new Date().toISOString(),
       estado: 'cerrada',
       semana: currentWeek(),
-      año: currentYear(),
+      año: currentYearISO(),
       observacionesCierre: 'Mejora implementada. Folio LUP: '+folio,
       horasCierre: horas,
       cerradaTs: Date.now(),
@@ -10990,7 +11046,7 @@ function showDetalleInspecciones(){
   var añoSel = document.getElementById('kpi-año-sel');
   var semRaw = semSel ? semSel.value : '';
   var sem    = semRaw===''?currentWeek():parseInt(semRaw)||0;
-  var año    = añoSel ? (parseInt(añoSel.value)||currentYear()) : currentYear();
+  var año    = añoSel ? (parseInt(añoSel.value)||currentYearISO()) : currentYearISO();
   var todoElAnio = (semRaw===''||semRaw==='0'||!semRaw);
 
   var inspF = INSPECCIONES.filter(function(i){
@@ -11754,7 +11810,7 @@ function guardarRessueltaTemporalmente(){
     actividad: 'Solución definitiva — '+pmTipo+' '+idPM02+' — '+pmState.detalle,
     area: pmState.area,
     semana: null,
-    año: currentYear(),
+    año: currentYearISO(),
     tecnicoId: '',
     tecnicoNombre: 'Sin asignar',
     estado: 'abierta',
@@ -12950,7 +13006,7 @@ function abrirReprogramarPM03(id){
   modal.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:flex-end';
   // Semanas disponibles desde la semana de la PM3 en adelante
   var semOpts='';
-  var pSem=p.semana||currentWeek(), pAño=p.año||currentYear();
+  var pSem=p.semana||currentWeek(), pAño=p.año||currentYearISO();
   for(var i=1;i<=16;i++){
     var s=pSem+i, a=pAño;
     if(s>52){s-=52;a++;}
@@ -13030,7 +13086,7 @@ function confirmarReprogramar(id){
 function showPM03PorReprogramar(){
   detalleBackScreen='screen-menu';
   if(!window._pm3RepSem) window._pm3RepSem=currentWeek();
-  if(!window._pm3RepAnio) window._pm3RepAnio=currentYear();
+  if(!window._pm3RepAnio) window._pm3RepAnio=currentYearISO();
   if(!window._pm3RepMes) window._pm3RepMes=0;
 
   var sw=window._pm3RepSem, año=window._pm3RepAnio;
@@ -13044,8 +13100,8 @@ function showPM03PorReprogramar(){
   // Una semana S está vencida si ya pasó el lunes 6:30 de la semana S+1
   // Es decir: currentWeek() > S, o (currentWeek()===S+1 y es lunes >=6:30) o semana anterior
   function esVencida(semPM,añoPM){
-    if(añoPM<currentYear()) return true;
-    if(añoPM===currentYear()){
+    if(añoPM<currentYearISO()) return true;
+    if(añoPM===currentYearISO()){
       if(semPM<currentWeek()) return true;
       if(semPM===currentWeek()){
         // Vence el lunes siguiente a las 6:30 — aún no vence si estamos en la misma semana
@@ -13609,7 +13665,7 @@ function abrirAsignarPM02(id){
   }).join('');
 
   var semOpts=Array.from({length:26},function(_,i){
-    var s=currentWeek()+i, a=currentYear();
+    var s=currentWeek()+i, a=currentYearISO();
     if(s>52){s-=52;a++;}
     return '<option value="'+s+'"'+(o.semanaResolucion===s?' selected':'')+'>'+(i===0?'Esta semana (Sem '+s+')':'Sem '+s+' / '+a)+'</option>';
   }).join('');
@@ -15105,7 +15161,7 @@ function shoGetPM03(f){
 function shoKPI1(f){
   var pm03=PM03_PLAN||[];
   if(!pm03.length)return{pct:100,color:'#4a7c59',label:'100%'};
-  var anio=f.anio||currentYear();
+  var anio=f.anio||currentYearISO();
   var sem=typeof currentWeek==='function'?currentWeek():0;
   // Filtrar por semana actual del año seleccionado
   var lista=pm03.filter(function(p){
@@ -16547,7 +16603,7 @@ function guardarEditorCompleto(id){
             actividad:'Seguimiento definitivo — '+o.id+': '+(o.detalle||'').substring(0,60),
             area:o.area||o.linea||'',
             semana:currentWeek(),
-            año:currentYear(),
+            año:currentYearISO(),
             tecnicoId:'',
             tecnicoNombre:'Sin asignar',
             estado:'abierta',
@@ -17770,7 +17826,7 @@ function saveOrdenSupa(o,silencioso){
     tecnico_nombre:o.tecnicoNombre||null,
     levantado_por:o.levantadoPor||'', levantado_id:o.levantadoId||'',
     estado:o.estado||'abierta', color_ot:o.colorOT||null,
-    semana:o.semana||currentWeek(), anio:o.año||o.anio||currentYear(), ts:o.ts||Date.now(),
+    semana:o.semana||currentWeek(), anio:o.año||o.anio||currentYearISO(), ts:o.ts||Date.now(),
     observaciones_cierre:o.observacionesCierre||null,
     horas_cierre:o.horasCierre||0,
     hora_inicio_trabajo:o.horaInicioTrabajo||null,
@@ -18094,7 +18150,7 @@ function syncInspeccionTurnoSupa(inspeccionActual, silencioso){
     momento_inspeccion:inspeccionActual.momentoInspeccion||'',
     estado:inspeccionActual.estado||'cerrada',
     semana:inspeccionActual.semana||currentWeek(),
-    anio:inspeccionActual.año||currentYear(),
+    anio:inspeccionActual.año||currentYearISO(),
     tecnico:inspeccionActual.tecnico||(currentUser&&currentUser.nombre),
     tecnico_nombre:inspeccionActual.tecnicoNombre||(currentUser&&currentUser.nombre),
     tecnico_id:inspeccionActual.tecnicoId||(currentUser&&currentUser.id),
@@ -18315,7 +18371,7 @@ function initKPISelectors(){
   var mesSel=document.getElementById('kpi-mes-sel');
   if(!semSel||!añoSel)return;
   var años=[2025,2026,2027,2028,2029,2030,2031,2032,2033,2034,2035,2036];
-  añoSel.innerHTML='<option value="0">Todos los años</option>'+años.map(function(a){return '<option value="'+a+'"'+(a===currentYear()?' selected':'')+'>'+a+'</option>';}).join('');
+  añoSel.innerHTML='<option value="0">Todos los años</option>'+años.map(function(a){return '<option value="'+a+'"'+(a===currentYearISO()?' selected':'')+'>'+a+'</option>';}).join('');
   var semOpts='<option value="0">Todas las semanas</option><option value="">Actual (Sem '+currentWeek()+')</option>';
   for(var i=1;i<=52;i++){
     semOpts+='<option value="'+i+'"'+(i===currentWeek()?' selected':'')+'>Sem '+i+'</option>';
@@ -18335,7 +18391,7 @@ function reloadKPIs(){
   var mesSel = document.getElementById('kpi-mes-sel');
   var semRaw = semSel ? semSel.value : '';
   var mesVal = mesSel ? parseInt(mesSel.value)||0 : 0;
-  var año    = añoSel ? (parseInt(añoSel.value)||currentYear()) : currentYear();
+  var año    = añoSel ? (parseInt(añoSel.value)||currentYearISO()) : currentYearISO();
   // Si se seleccionó un mes, convertir a semanas del mes
   if(mesVal > 0){
     var sems = getWeeksInMonth(año, mesVal);
@@ -18362,7 +18418,7 @@ function updatePendChart(tecId,año,sem,semsDelMes,soloDefecto){
     var añoSel=document.getElementById('fp-año');
     tecId=tecSel?tecSel.value:'';
     sem=semSel?parseInt(semSel.value)||0:0;
-    año=añoSel?parseInt(añoSel.value)||currentYear():currentYear();
+    año=añoSel?parseInt(añoSel.value)||currentYearISO():currentYearISO();
     var mesFiltroLocal=mesSel?parseInt(mesSel.value)||0:0;
     semsDelMes=(mesFiltroLocal>0&&!sem)?getWeeksInMonth(año,mesFiltroLocal):null;
     soloDefecto=!semsDelMes&&sem===0;
@@ -18380,7 +18436,7 @@ function updatePendChart(tecId,año,sem,semsDelMes,soloDefecto){
     if(p.esInspeccion) return false;
     if(p.año !== año) return false;
     if(p.estado==='reprogramada') return false;
-    if(año===currentYear()&&p.semana>currentWeek()) return false;
+    if(año===currentYearISO()&&p.semana>currentWeek()) return false;
     if(tecId && p.tecnicoId !== tecId) return false;
     // For tecnico: only their assigned PM03
     if(r==='tecnico' && !tecId && p.tecnicoId!==currentUser.id && p.responsableAreaId!==currentUser.id) return false;
@@ -18390,8 +18446,8 @@ function updatePendChart(tecId,año,sem,semsDelMes,soloDefecto){
   // fecha, sin importar semana/mes/estado/tipo filtrados en la lista).
   var otsAnual = ORDENES.filter(function(o){
     if(o.tipo!=='PM02'&&o.tipo!=='PM04') return false;
-    if((o.año||currentYear()) !== año) return false;
-    if(año===currentYear()&&o.semana>currentWeek()) return false;
+    if((o.año||currentYearISO()) !== año) return false;
+    if(año===currentYearISO()&&o.semana>currentWeek()) return false;
     if(tecId && o.tecnicoAsignado !== tecId) return false;
     if(r==='tecnico' && !tecId && o.tecnicoAsignado!==currentUser.id) return false;
     return true;
@@ -20409,7 +20465,7 @@ function retirarBombaDePosicion(posicionId){
   // Reprogramar" para que no se pierda entre las de la semana actual; no tiene
   // semana real asignada todavía, se le asigna una al reprogramarla o se cierra
   // directo desde ahí.
-  var pm03={id:idPM3,linea:pos.linea||'—',componente:'Bombas de inyección',actividad:'Mantenimiento de bomba retirada — '+(u?u.id:posicionId)+' — '+pos.nombre,area:pos.areaId||null,semana:currentWeek(),año:currentYear(),tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',estadoFlujo:'por_reprogramar',generadoPor:nombreEfectivo()||'Sistema',ts:Date.now(),horaCreacion:new Date().toISOString(),observacionesCierre:(motivo?'Motivo de retiro: '+motivo:null),horasCierre:0};
+  var pm03={id:idPM3,linea:pos.linea||'—',componente:'Bombas de inyección',actividad:'Mantenimiento de bomba retirada — '+(u?u.id:posicionId)+' — '+pos.nombre,area:pos.areaId||null,semana:currentWeek(),año:currentYearISO(),tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',estadoFlujo:'por_reprogramar',generadoPor:nombreEfectivo()||'Sistema',ts:Date.now(),horaCreacion:new Date().toISOString(),observacionesCierre:(motivo?'Motivo de retiro: '+motivo:null),horasCierre:0};
   PM03_PLAN.push(pm03);saveDB('pm03_plan',PM03_PLAN);savePM03Supa(pm03);
 
   var histAbierto=BOMBAS_HISTORIAL.find(function(h){return h.unidadId===pos.unidadActualId&&h.posicionId===posicionId&&!h.fechaRetiro;});
@@ -20473,7 +20529,7 @@ function _bombaDetonarPM03Manual(unidadId){
   var usados=_usadosPM03Base();
   var pm3Id=_genPM03IdUnico(usados);
   var pm03={id:pm3Id,linea:BOMBA_PLAN_LINEA,area:BOMBA_PLAN_AREA,componente:equipoKey,
-    actividad:'Mantenimiento de bomba — '+u.id,semana:currentWeek(),año:currentYear(),
+    actividad:'Mantenimiento de bomba — '+u.id,semana:currentWeek(),año:currentYearISO(),
     tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',
     generadoPor:nombreEfectivo()||'Sistema',unidadId:u.id,
     ts:Date.now(),horaCreacion:new Date().toISOString()};
@@ -22269,7 +22325,7 @@ async function mejGuardar(){
       horaCreacion: new Date().toISOString(),
       estado: 'cerrada',
       semana: currentWeek(),
-      año: currentYear(),
+      año: currentYearISO(),
       observacionesCierre: 'Mejora implementada. Folio LUP: '+folio,
       horasCierre: horas,
       cerradaTs: Date.now(),
@@ -22784,7 +22840,7 @@ function guardarEdicionOTAdmin(id){
     cambios.push('Refacciones agregadas: '+nombresNuevos);
     CONSUMO_REF=CONSUMO_REF||[];
     nuevasRefs.forEach(function(ref,ri){
-      var consumoRow={id:'CONS-'+Date.now()+'-'+ri,ts:Date.now(),ot_id:id,linea:o.linea||'',area:o.area||'',tecnico:o.tecnicoNombre||currentUser.nombre,refacciones:ref.nombre,nombre:ref.nombre,cantidad:ref.cantidad||1,estado:'levantada',semana:currentWeek(),anio:currentYear()};
+      var consumoRow={id:'CONS-'+Date.now()+'-'+ri,ts:Date.now(),ot_id:id,linea:o.linea||'',area:o.area||'',tecnico:o.tecnicoNombre||currentUser.nombre,refacciones:ref.nombre,nombre:ref.nombre,cantidad:ref.cantidad||1,estado:'levantada',semana:currentWeek(),anio:currentYearISO()};
       CONSUMO_REF.push(consumoRow);
       saveDB('consumo_ref',CONSUMO_REF);
       supaFetch('consumo_refacciones','POST',consumoRow,'').catch(function(){});
@@ -23004,7 +23060,7 @@ function showDetalleInspecciones(){
   var añoSel = document.getElementById('kpi-año-sel');
   var semRaw = semSel ? semSel.value : '';
   var sem    = semRaw===''?currentWeek():parseInt(semRaw)||0;
-  var año    = añoSel ? (parseInt(añoSel.value)||currentYear()) : currentYear();
+  var año    = añoSel ? (parseInt(añoSel.value)||currentYearISO()) : currentYearISO();
   var todoElAnio = (semRaw===''||semRaw==='0'||!semRaw);
 
   var inspF = INSPECCIONES.filter(function(i){
@@ -23672,7 +23728,7 @@ function guardarChecklist() {
   _chkActual.estado = 'cerrada';
   _chkActual.tsCierre = Date.now();
   _chkActual.semana = currentWeek();
-  _chkActual.año = currentYear();
+  _chkActual.año = currentYearISO();
   var visibles = chkPuntosVisibles(_chkActual.puntos);
   var verde = visibles.filter(function(p){ return p.estado==='verde'; }).length;
   var rojo  = visibles.filter(function(p){ return p.estado==='rojo'; }).length;
@@ -24423,7 +24479,7 @@ function guardarRessueltaTemporalmente(){
     levantadoPor: currentUser.nombre, levantadoId: currentUser.id,
     rolLevantador: currentUser.rol,
     ts: fechaOT, horaCreacion: new Date().toISOString(),
-    estado: 'cerrada', semana: currentWeek(), año: currentYear(),
+    estado: 'cerrada', semana: currentWeek(), año: currentYearISO(),
     colorOT: pmState.colorOT||null,
     observacionesCierre: 'Resuelta temporalmente. PM03 generada: '+idPM03,
     horasCierre: hrs,
@@ -24443,7 +24499,7 @@ function guardarRessueltaTemporalmente(){
     CONSUMO_REF=CONSUMO_REF||[];
     _refsTmp.forEach(function(ref,ri){
       if(!ref||!ref.nombre) return;
-      var consumoRow={id:'CONS-'+Date.now()+'-'+ri,ts:Date.now(),ot_id:idPM02,linea:pm02.linea||'',area:pm02.area||'',tecnico:currentUser.nombre,refacciones:ref.nombre,nombre:ref.nombre,cantidad:ref.cantidad||1,estado:'levantada',semana:currentWeek(),anio:currentYear()};
+      var consumoRow={id:'CONS-'+Date.now()+'-'+ri,ts:Date.now(),ot_id:idPM02,linea:pm02.linea||'',area:pm02.area||'',tecnico:currentUser.nombre,refacciones:ref.nombre,nombre:ref.nombre,cantidad:ref.cantidad||1,estado:'levantada',semana:currentWeek(),anio:currentYearISO()};
       CONSUMO_REF.push(consumoRow);
       saveDB('consumo_ref',CONSUMO_REF);
       supaFetch('consumo_refacciones','POST',consumoRow,'').catch(function(){});
@@ -24464,7 +24520,7 @@ function guardarRessueltaTemporalmente(){
     actividad: 'Solución definitiva — '+pmTipo+' '+idPM02+' — '+pmState.detalle,
     area: pmState.area,
     semana: null,
-    año: currentYear(),
+    año: currentYearISO(),
     tecnicoId: '',
     tecnicoNombre: 'Sin asignar',
     estado: 'abierta',
@@ -24556,12 +24612,12 @@ function guardarAtencionTemporal(){
   var hrs=(mttr!=null)?parseFloat((mttr/60).toFixed(2)):0;
   if(hrs<=0){showAlert('Las horas se calculan automáticamente — verifica hora inicio y fin','error');return;}
   var idPM=genID(tipo),idPM3=genID('PM03');
-  var ot={id:idPM,tipo,area:'productiva',linea:atencionState.lineaDisplay||'—',componente:atencionState.componente||'—',prioridad:'A',tipoAnormalidad:'Paro Menor',colorOT:tipo==='PM02'?'rojo':null,detalle:atencionState.falla||'Atención a línea',causaRaiz:atencionState.causaRaiz,foto:null,fotos:(atencionState.fotos&&atencionState.fotos.length)?atencionState.fotos:undefined,tecnicoAsignado:currentUser.id,tecnicoNombre:currentUser.nombre,levantadoPor:nombreEfectivo(),levantadoId:currentUser.id,rolLevantador:currentUser.rol,ts:Date.now(),fecha:atencionState.fecha||todayStr(),esAtencion:true,turno:getTurno(),estado:'cerrada',semana:currentWeek(),año:currentYear(),horaLlamado:atencionState.horaLlamado,horaInicio:atencionState.horaInicio,horaEntrega:atencionState.horaEntrega,tiempoRespuesta:tr,mttr,liderPM04:atencionState.liderPM04||null,refaccionesUsadas:atencionState.refacciones||'',horasCierre:hrs,observacionesCierre:'Resuelta temporalmente. PM03 generada: '+idPM3,cerradaTs:Date.now(),cerradaPor:nombreEfectivo(),esResueltaTemporal:true,pm03Definitiva:idPM3,historialReasignacion:[],historialModificacion:[]};
+  var ot={id:idPM,tipo,area:'productiva',linea:atencionState.lineaDisplay||'—',componente:atencionState.componente||'—',prioridad:'A',tipoAnormalidad:'Paro Menor',colorOT:tipo==='PM02'?'rojo':null,detalle:atencionState.falla||'Atención a línea',causaRaiz:atencionState.causaRaiz,foto:null,fotos:(atencionState.fotos&&atencionState.fotos.length)?atencionState.fotos:undefined,tecnicoAsignado:currentUser.id,tecnicoNombre:currentUser.nombre,levantadoPor:nombreEfectivo(),levantadoId:currentUser.id,rolLevantador:currentUser.rol,ts:Date.now(),fecha:atencionState.fecha||todayStr(),esAtencion:true,turno:getTurno(),estado:'cerrada',semana:currentWeek(),año:currentYearISO(),horaLlamado:atencionState.horaLlamado,horaInicio:atencionState.horaInicio,horaEntrega:atencionState.horaEntrega,tiempoRespuesta:tr,mttr,liderPM04:atencionState.liderPM04||null,refaccionesUsadas:atencionState.refacciones||'',horasCierre:hrs,observacionesCierre:'Resuelta temporalmente. PM03 generada: '+idPM3,cerradaTs:Date.now(),cerradaPor:nombreEfectivo(),esResueltaTemporal:true,pm03Definitiva:idPM3,historialReasignacion:[],historialModificacion:[]};
   // Igual que guardarRessueltaTemporalmente(): la PM03 de solución definitiva debe
   // nacer SIN asignar y sin semana, para que caiga en el botón PM03 'Por Asignar' y
   // sea el administrador quien la programe y asigne — no el técnico que hizo la
   // atención temporal.
-  var pm03={id:idPM3,linea:atencionState.lineaDisplay||'—',componente:atencionState.componente||'—',actividad:'Solución definitiva — '+tipo+' '+idPM+' — '+(atencionState.falla||'Atención a línea'),area:'productiva',semana:null,año:currentYear(),tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',estadoFlujo:'por_reprogramar',generadoPor:nombreEfectivo()||'Sistema',origenPM02:idPM,esResueltaTemporal:true,ts:Date.now(),horaCreacion:new Date().toISOString(),observacionesCierre:null,horasCierre:0};
+  var pm03={id:idPM3,linea:atencionState.lineaDisplay||'—',componente:atencionState.componente||'—',actividad:'Solución definitiva — '+tipo+' '+idPM+' — '+(atencionState.falla||'Atención a línea'),area:'productiva',semana:null,año:currentYearISO(),tecnicoId:'',tecnicoNombre:'Sin asignar',estado:'abierta',estadoFlujo:'por_reprogramar',generadoPor:nombreEfectivo()||'Sistema',origenPM02:idPM,esResueltaTemporal:true,ts:Date.now(),horaCreacion:new Date().toISOString(),observacionesCierre:null,horasCierre:0};
   ORDENES.push(ot);saveDB('ordenes',ORDENES);saveOrdenSupa(ot);
   _standbyFinalizarUsados(idPM);
   PM03_PLAN.push(pm03);saveDB('pm03_plan',PM03_PLAN);savePM03Supa(pm03);
@@ -26612,14 +26668,14 @@ function showProtocolosProximaSemana(){
 
   if(window._protoSemFiltro==null||window._protoAnioFiltro==null){
     window._protoSemFiltro=currentWeek();
-    window._protoAnioFiltro=currentYear();
+    window._protoAnioFiltro=currentYearISO();
   }
   if(window._protoSemAreaFiltro==null) window._protoSemAreaFiltro='';
   var sem=window._protoSemFiltro, anio=window._protoAnioFiltro, areaFiltro=window._protoSemAreaFiltro;
   // Compatibilidad: _protoEliminarDesdeAccion sólo checa que esto exista
   window._protoSemSig=sem; window._protoAnioSig=anio;
 
-  var esSemActual=(sem===currentWeek()&&anio===currentYear());
+  var esSemActual=(sem===currentWeek()&&anio===currentYearISO());
 
   fDiv.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">'
     +'<div style="font-family:Nunito,sans-serif;font-size:16px;font-weight:800;color:#1a3c5e">📅 PM03 por semana</div>'
@@ -26685,7 +26741,7 @@ function showProtocolosProximaSemana(){
 
 function _protoCambiarSemana(delta){
   var semBase=window._protoSemFiltro||currentWeek();
-  var anioBase=window._protoAnioFiltro||currentYear();
+  var anioBase=window._protoAnioFiltro||currentYearISO();
   var _mov=delta>=0?_semanaSiguiente(anioBase,semBase):_semanaAnterior(anioBase,semBase);
   window._protoSemFiltro=_mov.semana; window._protoAnioFiltro=_mov.anio;
   showProtocolosProximaSemana();
@@ -26693,7 +26749,7 @@ function _protoCambiarSemana(delta){
 
 function _protoIrSemanaActual(){
   window._protoSemFiltro=currentWeek();
-  window._protoAnioFiltro=currentYear();
+  window._protoAnioFiltro=currentYearISO();
   showProtocolosProximaSemana();
 }
 
@@ -27271,8 +27327,8 @@ function abrirReprogramarPM03(id){
   // reprogramar incluso dentro de la misma semana), sin importar cuál sea la
   // semana original de la PM03 — así el rango es consistente en todas las tarjetas.
   var semOpts='';
-  var pSem=p.semana||currentWeek(), pAño=p.año||currentYear();
-  var baseSem=currentWeek(), baseAño=currentYear();
+  var pSem=p.semana||currentWeek(), pAño=p.año||currentYearISO();
+  var baseSem=currentWeek(), baseAño=currentYearISO();
   for(var i=0;i<=16;i++){
     var s=baseSem, a=baseAño;
     var sel=(s===pSem&&a===pAño)?' selected':'';
@@ -27487,8 +27543,8 @@ function _pm3RenderPorReprogramar(rowsCrudos,fDiv,lDiv){
 
   // Determinar si una semana ya está vencida (pasó el lunes 6:30am siguiente)
   function esVencida(semPM,añoPM){
-    if(añoPM<currentYear()) return true;
-    if(añoPM===currentYear()&&semPM<currentWeek()) return true;
+    if(añoPM<currentYearISO()) return true;
+    if(añoPM===currentYearISO()&&semPM<currentWeek()) return true;
     return false;
   }
 
@@ -27540,6 +27596,23 @@ function _pm3RenderPorReprogramar(rowsCrudos,fDiv,lDiv){
   _pm3ReprogRenderLista();
 }
 
+// 2026-12-31 (reportado por Jorge: "si entro al detalle al regresar me
+// vuelve a cargar todo y tarda"): al volver de "Ver detalle" se usaba
+// showPM03PorReprogramar(), que vuelve a pedir las ~135 PM03 a Supabase
+// desde cero. Aquí se reutiliza la lista que ya estaba en memoria (con sus
+// filtros tal como estaban) y solo se repinta -- instantáneo. Si por algún
+// motivo no hay nada en memoria (p.ej. se entró por otra vía), se cae de
+// nuevo a la carga completa de siempre.
+function _pm3ReprogVolver(){
+  if(!window._pm3ReprogLista){ showPM03PorReprogramar(); return; }
+  detalleBackScreen='screen-menu';
+  window._screenOrdenesVista='por_reprogramar';
+  window._pm3ReprogFDiv=document.getElementById('ordenes-filtros');
+  window._pm3ReprogLDiv=document.getElementById('mis-ordenes-list');
+  showScreen('screen-ordenes');
+  _pm3ReprogRenderLista();
+}
+
 // Reconstruye los selects de filtro (año/mes/semana/origen) a partir de lo
 // que de verdad hay en window._pm3ReprogLista, y filtra+pinta la lista --
 // se llama tanto al cargar la pantalla como cada vez que se cambia un
@@ -27555,6 +27628,12 @@ function _pm3ReprogRenderLista(){
   var lista=window._pm3ReprogLista||[];
   var f=window._pm3ReprogFiltro||{};
   var filtradas=lista.filter(function(p){
+    // 2026-12-31: esta lista se reutiliza al volver de "Ver detalle" sin
+    // volver a pedirle nada a Supabase (ver goBack) -- si desde el detalle
+    // se cerró o reprogramó esa PM03, el objeto en PM03_PLAN (mismo que está
+    // aquí) ya trae el estado nuevo, así que se excluye aquí para que no se
+    // quede viva por error en la lista.
+    if(p.estado==='cerrada'||p.estado==='reprogramada'||p.estado==='afectada') return false;
     if(f.anio&&String(p.año||2026)!==String(f.anio)) return false;
     if(f.mes&&String(p._fechaMes)!==String(f.mes)) return false;
     if(f.semana&&String(p.semana)!==String(f.semana)) return false;
@@ -27608,7 +27687,14 @@ function _pm3ReprogRenderLista(){
       else razon='⏰ No ejecutada antes del lunes 6:30am (Sem '+p.semana+')';
       var badgeTxt=p.semana?('Sem '+p.semana+'/'+(p.año||2026)+' — Vencida'):'📋 Pendiente de asignar semana';
       var fechaLineaHTML=p._fechaTxt?('<div style="font-size:11px;color:#6b7280;margin-bottom:2px">📅 Semana del '+p._fechaTxt+'</div>'):'';
-      return '<div class="ot-card pm03" style="border-left:4px solid #dc2626;'+pm3BarraAvanceCSS(p)+'">'        +'<div style="display:flex;justify-content:space-between;margin-bottom:4px">'        +'<span style="font-size:11px;color:#dc2626;font-weight:700">'+pm3FolioHTML(p)+'</span>'        +'<span class="badge" style="background:#7f1d1d;color:#fff">'+badgeTxt+'</span>'        +'</div>'        +fechaLineaHTML        +'<div style="font-family:Nunito,sans-serif;font-size:15px;font-weight:800;margin:2px 0 4px">'+p.linea+'</div>'        +'<div style="font-size:12px;color:var(--txt2);margin-bottom:4px">'+(p.componente||p.actividad||'—').substring(0,50)+'</div>'        +'<div style="font-size:12px;color:#6b7280;margin-bottom:4px">👨‍🔧 '+(p.tecnicoNombre||'Sin asignar')+'</div>'        +'<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px;margin-bottom:8px;font-size:11px;color:#92400e;font-weight:600">'        +'💡 Razón: '+razon+'</div>'        +'<div style="margin-top:4px;display:flex;gap:6px">'        +'<button class="btn" onclick="event.stopPropagation();window._reprogDesdeLista=true;abrirReprogramarPM03(\''+p.id+'\')" style="flex:1;background:#f59e0b;color:#fff;border:none;font-size:12px;padding:8px;border-radius:8px">📅 Reprogramar</button>'        +'<button onclick="event.stopPropagation();window._fromReprogramar=true;showDetallePM03(\''+p.id+'\')" style="flex:1;background:#f1f5f9;border:1px solid #d1d5db;font-size:12px;padding:8px;border-radius:8px;cursor:pointer">👁️ Ver detalle</button>'        +(esAdminOSuper?'<div style="margin-top:6px;display:flex;gap:6px">'+'<button onclick="event.stopPropagation();window._cierreDesdeListaReprogramar=true;abrirCierrePM03(\''+p.id+'\')" style="flex:1;background:#1a3c5e;color:#fff;border:none;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🔒 Cerrar</button>'+'<button onclick="event.stopPropagation();adminEliminarPM03Prompt(\''+p.id+'\')" style="flex:1;background:#fff;color:#dc2626;border:1px solid #dc2626;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🗑️ Eliminar</button>'+'</div>':'')+'</div></div>';
+      // 2026-12-31 (pedido por Jorge: "quiero previsualizar componente y
+      // actividad para no tener que entrar a revisar de qué es"): antes solo
+      // se mostraba componente, y si no había, actividad -- nunca ambas. Se
+      // muestran las 2 líneas completas (sin recortar) cuando existen.
+      var componenteLineaHTML=p.componente?('<div style="font-size:12px;color:var(--txt2);margin-bottom:2px">🔧 '+p.componente+'</div>'):'';
+      var actividadLineaHTML=p.actividad?('<div style="font-size:12px;color:var(--txt2);margin-bottom:4px">📝 '+p.actividad+'</div>'):'';
+      if(!componenteLineaHTML&&!actividadLineaHTML) componenteLineaHTML='<div style="font-size:12px;color:var(--txt2);margin-bottom:4px">—</div>';
+      return '<div class="ot-card pm03" style="border-left:4px solid #dc2626;'+pm3BarraAvanceCSS(p)+'">'        +'<div style="display:flex;justify-content:space-between;margin-bottom:4px">'        +'<span style="font-size:11px;color:#dc2626;font-weight:700">'+pm3FolioHTML(p)+'</span>'        +'<span class="badge" style="background:#7f1d1d;color:#fff">'+badgeTxt+'</span>'        +'</div>'        +fechaLineaHTML        +'<div style="font-family:Nunito,sans-serif;font-size:15px;font-weight:800;margin:2px 0 4px">'+p.linea+'</div>'        +componenteLineaHTML        +actividadLineaHTML        +'<div style="font-size:12px;color:#6b7280;margin-bottom:4px">👨‍🔧 '+(p.tecnicoNombre||'Sin asignar')+'</div>'        +'<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px;margin-bottom:8px;font-size:11px;color:#92400e;font-weight:600">'        +'💡 Razón: '+razon+'</div>'        +'<div style="margin-top:4px;display:flex;gap:6px">'        +'<button class="btn" onclick="event.stopPropagation();window._reprogDesdeLista=true;abrirReprogramarPM03(\''+p.id+'\')" style="flex:1;background:#f59e0b;color:#fff;border:none;font-size:12px;padding:8px;border-radius:8px">📅 Reprogramar</button>'        +'<button onclick="event.stopPropagation();window._fromReprogramar=true;showDetallePM03(\''+p.id+'\')" style="flex:1;background:#f1f5f9;border:1px solid #d1d5db;font-size:12px;padding:8px;border-radius:8px;cursor:pointer">👁️ Ver detalle</button>'        +(esAdminOSuper?'<div style="margin-top:6px;display:flex;gap:6px">'+'<button onclick="event.stopPropagation();window._cierreDesdeListaReprogramar=true;abrirCierrePM03(\''+p.id+'\')" style="flex:1;background:#1a3c5e;color:#fff;border:none;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🔒 Cerrar</button>'+'<button onclick="event.stopPropagation();adminEliminarPM03Prompt(\''+p.id+'\')" style="flex:1;background:#fff;color:#dc2626;border:1px solid #dc2626;font-size:11px;padding:7px;border-radius:8px;cursor:pointer">🗑️ Eliminar</button>'+'</div>':'')+'</div></div>';
     }).join('');
   }
 }
@@ -28290,7 +28376,7 @@ function abrirAsignarPM02(id){
     return '<option value="'+t.id+'"'+(o.tecnicoAsignado===t.id?' selected':'')+'>'+t.nombre+'</option>';
   }).join('');
 
-  var _wOptAsigPM02={semana:currentWeek(),anio:currentYear()};
+  var _wOptAsigPM02={semana:currentWeek(),anio:currentYearISO()};
   var semOpts=Array.from({length:26},function(_,i){
     var s=_wOptAsigPM02.semana, a=_wOptAsigPM02.anio;
     var _html='<option value="'+s+'"'+(o.semanaResolucion===s?' selected':'')+'>'+(i===0?'Esta semana (Sem '+s+')':'Sem '+s+' / '+a)+'</option>';
@@ -30322,7 +30408,7 @@ function shoGetPM03(f){
 function shoKPI1(f){
   var pm03=PM03_PLAN||[];
   if(!pm03.length)return{pct:100,color:'#4a7c59',label:'100%',ejecutadas:0,metaHoy:0};
-  var anio=f.anio||currentYear();
+  var anio=f.anio||currentYearISO();
   var sem=typeof currentWeek==='function'?currentWeek():0;
   // Filtrar por semana actual del año seleccionado + las PM03 'afectadas' (no
   // ejecutadas a tiempo, movidas solas por el corte del martes 6:30) cuya
@@ -33933,7 +34019,7 @@ function guardarEditorCompleto(id){
             actividad:'Seguimiento definitivo — '+o.id+': '+(o.detalle||'').substring(0,60),
             area:o.area||o.linea||'',
             semana:currentWeek(),
-            año:currentYear(),
+            año:currentYearISO(),
             tecnicoId:'',
             tecnicoNombre:'Sin asignar',
             estado:'abierta',
@@ -34028,7 +34114,7 @@ function _abrirGestorPM02Render(id,o){
   var tecOpts='<option value="">Sin asignar</option>'+tecsList.map(function(t){
     return '<option value="'+t.id+'"'+(o.tecnicoAsignado===t.id?' selected':'')+'>'+t.nombre+'</option>';
   }).join('');
-  var _wOptGestorPM02={semana:currentWeek(),anio:currentYear()};
+  var _wOptGestorPM02={semana:currentWeek(),anio:currentYearISO()};
   var semOpts=Array.from({length:26},function(_,i){
     var s=_wOptGestorPM02.semana, a=_wOptGestorPM02.anio;
     var _html='<option value="'+s+'"'+(o.semanaResolucion===s?' selected':'')+'>'+(i===0?'Esta semana':'Sem '+s+'/'+a)+'</option>';
@@ -36608,21 +36694,21 @@ function renderCumplimientoPM02Asignar(){
   var cont=document.getElementById('pm02-cumplimiento-asignar');
   if(!cont) return;
 
-  var año=currentYear();
+  var año=currentYearISO();
   var r=currentUser.rol;
 
   var pm03Anual=PM03_PLAN.filter(function(p){
     if(p.esInspeccion) return false;
     if(p.año!==año) return false;
     if(p.estado==='reprogramada') return false;
-    if(año===currentYear()&&p.semana>currentWeek()) return false;
+    if(año===currentYearISO()&&p.semana>currentWeek()) return false;
     if(r==='tecnico'&&p.tecnicoId!==currentUser.id&&p.responsableAreaId!==currentUser.id) return false;
     return true;
   });
   var otsAnual=ORDENES.filter(function(o){
     if(o.tipo!=='PM02'&&o.tipo!=='PM04') return false;
-    if((o.año||currentYear())!==año) return false;
-    if(año===currentYear()&&o.semana>currentWeek()) return false;
+    if((o.año||currentYearISO())!==año) return false;
+    if(año===currentYearISO()&&o.semana>currentWeek()) return false;
     if(r==='tecnico'&&o.tecnicoAsignado!==currentUser.id) return false;
     return true;
   });
@@ -36891,7 +36977,7 @@ function _renderDORInner(cont,dias,ultimoAcc){
   var colAnom=anom===0?'#14532d':'#7f1d1d';
   var anomCal=shoAnomaliasCalidad();
   var colCal=anomCal===0?'#14532d':'#7f1d1d';
-  var kpi1=shoKPI1({anio:currentYear(),sem:currentWeek()});
+  var kpi1=shoKPI1({anio:currentYearISO(),sem:currentWeek()});
   // Mientras no haya llegado al menos una sincronización real de 'ordenes'/
   // 'pm03_plan' en esta sesión, ORDENES/PM03_PLAN pueden ser solo lo que había
   // en caché (o estar vacíos, recién instalada la app) — mostrar números/semáforos
@@ -38191,7 +38277,7 @@ function guardarEditarPlan(id){
 
 function dorMostrarPM03Pendientes(){
   var sem=currentWeek();
-  var año=currentYear();
+  var año=currentYearISO();
   var pendientes=PM03_PLAN.filter(function(p){
     return p.semana===sem && (p.año||2026)===año && p.estado!=='cerrada' && p.estado!=='reprogramada' && !p.esInspeccion;
   }).sort(function(a,b){return (a.linea||'').localeCompare(b.linea||'');});
@@ -39230,7 +39316,7 @@ function _crearPM02LecturaAgua(fecha,horas,tsInicio){
     conciliadoCon:'',conciliadoConNombre:'',pendienteAsignacion:false,
     levantadoPor:currentUser.nombre,levantadoId:currentUser.id,rolLevantador:currentUser.rol,
     ts:tsInicio,horaCreacion:new Date(tsInicio).toISOString(),
-    estado:'cerrada',semana:currentWeek(),año:currentYear(),
+    estado:'cerrada',semana:currentWeek(),año:currentYearISO(),
     colorOT:null,
     horaInicioTrabajo:fmtHora(tsInicio),horaFinTrabajo:fmtHora(tsFin),fechaTrabajo:fecha,
     observacionesCierre:'Toma de lecturas de medidores de agua — '+fecha,
@@ -42694,7 +42780,7 @@ function _eliminarActividadPlanCore(id){
   // Si nunca se ejecutó ninguno (nada cerrado), se borran todos los no cerrados (pasados y futuros)
   // para que la actividad no deje "fantasmas" en el calendario. Si ya tiene al menos uno cerrado,
   // se conserva ese historial y solo se cancelan los futuros aún no ejecutados (comportamiento previo).
-  var hoyClave=currentYear()*100+currentWeek();
+  var hoyClave=currentYearISO()*100+currentWeek();
   var compClave=p.componente||'General';
   var tieneEjecuciones=PM03_PLAN.some(function(x){
     return x.linea===p.linea && (x.componente||'General')===compClave && x.actividad===p.descripcion && x.estado==='cerrada';
@@ -42960,7 +43046,7 @@ function showPlanHistorial(areaId,linea){
   document.getElementById('plan-hist-sub').textContent=linea;
   var _hoy=new Date();
   // Por default: semana, mes y año de hoy ya pre-seleccionados.
-  renderPlanHistorialContent(areaId,linea,'todas',_hoy.getMonth()+1,currentYear(),currentWeek(),'','');
+  renderPlanHistorialContent(areaId,linea,'todas',_hoy.getMonth()+1,currentYearISO(),currentWeek(),'','');
 }
 
 function renderPlanHistorialContent(areaId,linea,tipo,mes,anio,semana,tecnico,busqueda){
@@ -43340,7 +43426,7 @@ function detenerActividadOrfanaCalendario(areaId,linea,eq,actLabel){
   var registros=_pm03OrfanasDeActividad(linea,eq,actLabel);
   if(!registros.length){ showAlert('No se encontraron PM03 para esta actividad','error'); return; }
   var tieneEjecuciones=registros.some(function(x){return x.estado==='cerrada';});
-  var hoyClave=currentYear()*100+currentWeek();
+  var hoyClave=currentYearISO()*100+currentWeek();
   var aCancelar=registros.filter(function(x){
     if(x.estado==='cerrada') return false;
     if(tieneEjecuciones) return (((x.año||0)*100)+(x.semana||0))>=hoyClave;
@@ -43379,8 +43465,8 @@ function showPlanCalendario(areaId,linea){
   if(mostrarEstadoCargaSiAplica(cont,'plan')) return;
   if(mostrarEstadoCargaSiAplica(cont,'pm03')) return;
 
-  var anio=window._planCalAnio||currentYear();
-  var semActual=(anio===currentYear())?currentWeek():0;
+  var anio=window._planCalAnio||currentYearISO();
+  var semActual=(anio===currentYearISO())?currentWeek():0;
   var _excelGP=['Importacion Excel','Carga Excel REG-MTT-002.01','Sistema','Plan Mtto'];
   // El mantenimiento planeado se migró de Excel a la app el 14-sep-2026 (semana 38) --
   // mismo criterio que ya usa showCalendarioCompleto(): para 2026 el calendario de
@@ -43636,7 +43722,7 @@ function showPlanCalendario(areaId,linea){
           // Celda en blanco: admin/super puede detonar aquí una PM03 anticipada (semana actual
           // o futura) para actividades ya definidas en el plan, sin afectar el render normal
           // para técnicos ni para semanas pasadas.
-          var puedeDetonar=_actDef&&currentUser&&(currentUser.rol==='admin'||currentUser.rol==='super')&&(anio>currentYear()||(anio===currentYear()&&s>=semActual));
+          var puedeDetonar=_actDef&&currentUser&&(currentUser.rol==='admin'||currentUser.rol==='super')&&(anio>currentYearISO()||(anio===currentYearISO()&&s>=semActual));
           if(puedeDetonar){
             html+='<td style="background:'+(s===semActual?'#fed7aa':'transparent')+';cursor:pointer" onclick="abrirDetonarPM03Anticipada(\''+_actDef.id+'\','+s+','+anio+')" title="⚡ Detonar PM03 anticipada — Sem '+s+' — '+act.label+'">&nbsp;</td>';
           } else {
