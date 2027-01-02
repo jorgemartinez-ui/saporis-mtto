@@ -35776,6 +35776,10 @@ function renderResumenTecnicosOT(){
   var filtFecha = window._rtFecha || '';
   var filtSem = window._rtSem || '';
   var filtAño = window._rtAño || currentYear();
+  // Tabla / Gráfica -- a petición de Jorge (2027-01-02): un botón para
+  // alternar entre la tabla de siempre y una gráfica de barras con las mismas
+  // horas por técnico. Se ve una u otra, nunca las dos juntas.
+  var rtVista = window._rtVista || 'tabla';
 
   // Si no hay filtro, usar ayer
   if(!filtFecha && !filtSem){
@@ -36025,6 +36029,17 @@ function renderResumenTecnicosOT(){
     return {nombre:nombre,pm01:pm01,pm02:pm02,pm03:pm03,pm04:pm04,total:total,horas:horas.toFixed(1),pm02Abiertas:pm02Abiertas,pm03Abiertas:pm03Abiertas};
   }).filter(function(r){ return r!==null; });
 
+  // Orden por horas reales (de más a menos) en vez de alfabético -- a petición
+  // de Jorge (2027-01-02), para que quien más cumple quede arriba/primero y
+  // quien menos cumple quede abajo/al final, tanto en la tabla como en la
+  // gráfica de barras. Empate en horas -> alfabético, para que el orden no
+  // brinque entre refrescos.
+  rows.sort(function(a,b){
+    var dh = parseFloat(b.horas) - parseFloat(a.horas);
+    if(dh) return dh;
+    return a.nombre.localeCompare(b.nombre);
+  });
+
   // Formato "cerradas/(+abiertas)" — omite la parte de "(+N)" cuando no hay ninguna,
   // para no cambiar cómo se ve hoy cuando no aplica.
   function _fmtColOT(cerradas,abiertas){
@@ -36037,8 +36052,11 @@ function renderResumenTecnicosOT(){
   }).join('');
 
   var tableRows = rows.length > 0 ? rows.map(function(r){
+    // ⚠️ junto al nombre cuando no llega al objetivo de 7h -- a petición de
+    // Jorge (2027-01-02), para que salte a la vista quién no está cumpliendo.
+    var noCumple = parseFloat(r.horas) < 7;
     return '<tr>'
-      +'<td style="font-weight:600;font-size:12px;padding:6px 8px;border-bottom:1px solid #f3f4f6">'+r.nombre+'</td>'
+      +'<td style="font-weight:600;font-size:12px;padding:6px 8px;border-bottom:1px solid #f3f4f6">'+r.nombre+(noCumple?' ⚠️':'')+'</td>'
       +'<td style="text-align:center;font-size:12px;padding:6px 5px;border-bottom:1px solid #f3f4f6">'+(r.pm01||'—')+'</td>'
       +'<td style="text-align:center;font-size:12px;padding:6px 5px;border-bottom:1px solid #f3f4f6">'+_fmtColOT(r.pm02,r.pm02Abiertas)+'</td>'
       +'<td style="text-align:center;font-size:12px;padding:6px 5px;border-bottom:1px solid #f3f4f6">'+_fmtColOT(r.pm03,r.pm03Abiertas)+'</td>'
@@ -36066,18 +36084,14 @@ function renderResumenTecnicosOT(){
   var periodoLabel = filtFecha ? filtFecha
     : 'Sem '+filtSem+' / '+filtAño;
 
-  cont.innerHTML = '<div style="background:#fff;border-radius:12px;border:1px solid #e5e7eb;padding:14px">'
-    +'<div style="font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;margin-bottom:10px">📊 OTs cerradas por técnico · '+periodoLabel+'</div>'
-    +'<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">'
-      +'<input type="date" class="form-control" value="'+(filtFecha||'')+'" onchange="window._rtFecha=this.value;window._rtSem=\'\';renderResumenTecnicosOT()" style="flex:1;min-width:130px;padding:7px;font-size:12px">'
-      +'<select class="form-control" onchange="window._rtSem=this.value;window._rtFecha=\'\';renderResumenTecnicosOT()" style="flex:1;min-width:100px;padding:7px;font-size:12px">'
-        +'<option value="">Por fecha</option>'+semOpts
-      +'</select>'
-      +'<select class="form-control" onchange="window._rtAño=parseInt(this.value);renderResumenTecnicosOT()" style="flex:0.5;min-width:75px;padding:7px;font-size:12px">'
-        +[currentYear()-1,currentYear()].map(function(a){return '<option value="'+a+'"'+(parseInt(filtAño)===a?' selected':'')+'>'+a+'</option>';}).join('')
-      +'</select>'
-    +'</div>'
-    +'<div style="overflow-x:auto">'
+  // Botones para alternar Tabla / Gráfica (estilo tipo "chip", igual que otros
+  // toggles ya usados en la app).
+  var vistaToggleHtml = '<div style="display:flex;gap:6px;margin-bottom:10px">'
+    +'<button onclick="window._rtVista=\'tabla\';renderResumenTecnicosOT()" style="flex:1;padding:6px;border-radius:8px;border:none;cursor:pointer;font-size:11px;font-weight:700;background:'+(rtVista==='tabla'?'#1a3c5e':'#f1f5f9')+';color:'+(rtVista==='tabla'?'#fff':'#6b7280')+'">📋 Tabla</button>'
+    +'<button onclick="window._rtVista=\'grafica\';renderResumenTecnicosOT()" style="flex:1;padding:6px;border-radius:8px;border:none;cursor:pointer;font-size:11px;font-weight:700;background:'+(rtVista==='grafica'?'#1a3c5e':'#f1f5f9')+';color:'+(rtVista==='grafica'?'#fff':'#6b7280')+'">📊 Gráfica</button>'
+    +'</div>';
+
+  var tablaHtml = '<div style="overflow-x:auto">'
       +'<table style="width:100%;border-collapse:collapse;min-width:380px">'
         +'<thead><tr style="background:#f8fafc">'
           +'<th style="padding:7px 8px;text-align:left;font-size:11px;color:#6b7280;font-weight:600;border-bottom:2px solid #e5e7eb">Técnico</th>'
@@ -36097,8 +36111,50 @@ function renderResumenTecnicosOT(){
           +(function(){var th=parseFloat(tothrs),to=rows.length*7;var fbg=th>=to*0.86?'#dcfce7':th>=to*0.5?'#fef3c7':'#fee2e2';var ffc=th>=to*0.86?'#16a34a':th>=to*0.5?'#d97706':'#dc2626';return '<td style="padding:6px 5px;text-align:center;border-top:2px solid #e5e7eb">'+'<span style="padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700;background:'+fbg+';color:'+ffc+'">'+th.toFixed(1)+'h / '+to+'h</span></td>';})()
         +'</tr></tfoot>'
       +'</table>'
-    +'</div>'
     +'</div>';
+
+  // Gráfica de barras: mismas horas por técnico que la tabla (ya vienen
+  // ordenadas de más a menos), verde >=7h / rojo fuerte <7h, con línea negra
+  // en el objetivo de 7h -- a petición de Jorge (2027-01-02).
+  var graficaHtml = '<div style="padding:4px 0"><canvas id="rt-chart-horas" height="220"></canvas></div>';
+
+  cont.innerHTML = '<div style="background:#fff;border-radius:12px;border:1px solid #e5e7eb;padding:14px">'
+    +'<div style="font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;margin-bottom:10px">📊 OTs cerradas por técnico · '+periodoLabel+'</div>'
+    +'<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">'
+      +'<input type="date" class="form-control" value="'+(filtFecha||'')+'" onchange="window._rtFecha=this.value;window._rtSem=\'\';renderResumenTecnicosOT()" style="flex:1;min-width:130px;padding:7px;font-size:12px">'
+      +'<select class="form-control" onchange="window._rtSem=this.value;window._rtFecha=\'\';renderResumenTecnicosOT()" style="flex:1;min-width:100px;padding:7px;font-size:12px">'
+        +'<option value="">Por fecha</option>'+semOpts
+      +'</select>'
+      +'<select class="form-control" onchange="window._rtAño=parseInt(this.value);renderResumenTecnicosOT()" style="flex:0.5;min-width:75px;padding:7px;font-size:12px">'
+        +[currentYear()-1,currentYear()].map(function(a){return '<option value="'+a+'"'+(parseInt(filtAño)===a?' selected':'')+'>'+a+'</option>';}).join('')
+      +'</select>'
+    +'</div>'
+    +vistaToggleHtml
+    +(rtVista==='grafica'?graficaHtml:tablaHtml)
+    +'</div>';
+
+  if(rtVista==='grafica'){
+    var rtChartEl=document.getElementById('rt-chart-horas');
+    if(rtChartEl&&window.Chart){
+      var rtColores=rows.map(function(r){return parseFloat(r.horas)>=7?'rgba(22,163,74,.85)':'rgba(220,38,38,.85)';});
+      new Chart(rtChartEl,{
+        type:'bar',
+        data:{
+          labels:rows.map(function(r){return r.nombre;}),
+          datasets:[
+            {label:'Horas reales',data:rows.map(function(r){return parseFloat(r.horas);}),
+             backgroundColor:rtColores,borderRadius:5},
+            {label:'Objetivo 7h',data:rows.map(function(){return 7;}),
+             type:'line',borderColor:'#000',borderWidth:2,pointRadius:0,fill:false,tension:0,order:0}
+          ]
+        },
+        options:{
+          plugins:{legend:{position:'bottom',labels:{font:{size:11}}}},
+          scales:{y:{beginAtZero:true,title:{display:true,text:'Horas'}}}
+        }
+      });
+    }
+  }
 }
 // ── FIN RESUMEN TÉCNICOS OT ───────────────────────────────────────
 
