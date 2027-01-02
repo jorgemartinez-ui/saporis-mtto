@@ -36116,7 +36116,10 @@ function renderResumenTecnicosOT(){
   // Gráfica de barras: mismas horas por técnico que la tabla (ya vienen
   // ordenadas de más a menos), verde >=7h / rojo fuerte <7h, con línea negra
   // en el objetivo de 7h -- a petición de Jorge (2027-01-02).
-  var graficaHtml = '<div style="padding:4px 0"><canvas id="rt-chart-horas" height="220"></canvas></div>';
+  // position:relative + altura fija en el contenedor -- si no, Chart.js calcula
+  // el alto según el ancho disponible (hasta casi la mitad del ancho en
+  // pantallas anchas/escritorio) y la gráfica se ve enorme, como reportó Jorge.
+  var graficaHtml = '<div style="position:relative;height:260px;padding:4px 0"><canvas id="rt-chart-horas"></canvas></div>';
 
   cont.innerHTML = '<div style="background:#fff;border-radius:12px;border:1px solid #e5e7eb;padding:14px">'
     +'<div style="font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;margin-bottom:10px">📊 OTs cerradas por técnico · '+periodoLabel+'</div>'
@@ -36149,6 +36152,8 @@ function renderResumenTecnicosOT(){
           ]
         },
         options:{
+          responsive:true,
+          maintainAspectRatio:false,
           plugins:{legend:{position:'bottom',labels:{font:{size:11}}}},
           scales:{y:{beginAtZero:true,title:{display:true,text:'Horas'}}}
         }
